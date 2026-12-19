@@ -1,5 +1,5 @@
-param(
-  [int]$RetentionDays = 14,
+﻿param(
+  [ValidateRange(1,36500)][int]$RetentionDays = 14,
   [switch]$PassThru
 )
 $ErrorActionPreference = 'Stop'
@@ -7,6 +7,10 @@ $root = Split-Path -Parent $PSScriptRoot
 $envPath = Join-Path $root '.env'
 if (-not (Test-Path -LiteralPath $envPath)) { throw '缺少 .env，请先执行首次配置。' }
 
+if (-not (Select-String -LiteralPath $envPath -Pattern '^DEPLOYMENT_MODE=native\s*$' -Quiet)) {
+  & (Join-Path $PSScriptRoot '执行在线备份.ps1') -Kind database -RetentionDays $RetentionDays -PassThru:$PassThru
+  return
+}
 $settings = @{}
 Get-Content -LiteralPath $envPath | ForEach-Object {
   if ($_ -match '^([^#=]+)=(.*)$') { $settings[$matches[1]] = $matches[2] }
@@ -26,7 +30,7 @@ while (Test-Path -LiteralPath (Join-Path $backupDir $name)) {
   $name = "$baseName-$sequence.dump"
   $sequence++
 }
-$containerPath = "/tmp/$name"
+
 $targetPath = Join-Path $backupDir $name
 
 if ($mode -eq 'native') {
@@ -43,19 +47,10 @@ if ($mode -eq 'native') {
   if (-not $pgDump) { throw '未找到本机 pg_dump.exe。' }
   $env:PGPASSWORD = $settings['POSTGRES_PASSWORD']
   try {
-    & $pgDump -h $databaseUrl.Host -p $databaseUrl.Port -U $user -d $database --format=custom --no-owner --no-privileges --file=$targetPath
+    & $pgDump -h $databaseUrl.Host -p $databaseUrl.Port -U $user -d $database --format=custom --lock-wait-timeout=500ms --no-owner --no-privileges --file=$targetPath
     if ($LASTEXITCODE -ne 0) { throw 'pg_dump 执行失败。' }
   } finally { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue }
-} elseif ($mode -eq 'docker') {
-  Push-Location $root
-  try {
-    docker compose exec -T db pg_dump -U $user -d $database --format=custom --no-owner --no-privileges --file=$containerPath
-    if ($LASTEXITCODE -ne 0) { throw 'pg_dump 执行失败。' }
-    docker compose cp "db:$containerPath" $targetPath
-    if ($LASTEXITCODE -ne 0) { throw '备份文件复制失败。' }
-    docker compose exec -T db rm -f $containerPath
-  } finally { Pop-Location }
-} else { throw 'DEPLOYMENT_MODE 必须是 docker 或 native。' }
+}
 
 Get-ChildItem -LiteralPath $backupDir -Filter 'fengqi-*.dump' -File |
   Where-Object LastWriteTime -lt (Get-Date).AddDays(-$RetentionDays) |

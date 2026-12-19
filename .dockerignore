@@ -5,4 +5,8 @@ dist
 uploads
 backups
 coverage
+.runtime
+.test-artifacts
+.env.*
+**/__pycache__
 *.log
