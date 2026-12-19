@@ -1,18 +1,13 @@
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import {
-  ArrowUpRight,
+  RefreshCw,
   Grid2X2,
   List,
   Plus,
   Search,
   ShieldCheck,
 } from "lucide-react";
-import {
-  Link,
-  useNavigate,
-  useOutletContext,
-  useSearchParams,
-} from "react-router";
+import { useNavigate, useOutletContext, useSearchParams } from "react-router";
 import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import {
@@ -25,7 +20,8 @@ import {
   SectionHead,
   useToast,
 } from "../components/ui";
-import { formatDate, formatNumber } from "../utils/format";
+import { ProjectCard, ProjectSummary } from "../components/ProjectCard";
+import "../styles/projects.css";
 import { PROJECT_PLATFORMS } from "../utils/projects";
 
 export default function MapCenter() {
@@ -50,38 +46,58 @@ export default function MapCenter() {
     mapsLoading: loading,
     mapsError: loadError,
     refreshMaps,
+    mapsUpdatedAt,
   } = useOutletContext();
   const deferredSearch = useDeferredValue(search);
 
+  const [platform, setPlatform] = useState(() =>
+    PROJECT_PLATFORMS.some((p) => p.value === viewParams.get("platform"))
+      ? viewParams.get("platform")
+      : "",
+  );
   useEffect(() => {
-    refreshMaps();
+    const update = () => {
+      if (!document.hidden) refreshMaps();
+    };
+    const timer = setInterval(update, 60000);
+    const resume = () => {
+      if (!document.hidden) update();
+    };
+    document.addEventListener("visibilitychange", resume);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", resume);
+    };
   }, [refreshMaps]);
   useEffect(() => {
     const next = new URLSearchParams();
     if (search.trim()) next.set("q", search.trim());
+    if (platform) next.set("platform", platform);
     if (view !== "grid") next.set("view", view);
     setViewParams(next, { replace: true });
-  }, [search, setViewParams, view]);
+  }, [platform, search, setViewParams, view]);
 
-  const filtered = useMemo(
+  const matches = useMemo(
     () =>
       maps.filter(
         (item) =>
-          item.name.toLowerCase().includes(deferredSearch.toLowerCase()) ||
-          String(item.id).includes(deferredSearch),
+          item.name
+            .toLowerCase()
+            .includes(deferredSearch.trim().toLowerCase()) ||
+          String(item.id).includes(deferredSearch.trim()),
       ),
     [deferredSearch, maps],
   );
-  const platformGroups = useMemo(
+  const filtered = useMemo(
     () =>
-      PROJECT_PLATFORMS.map((platform) => ({
-        ...platform,
-        projects: filtered.filter(
-          (project) => project.platform === platform.value,
-        ),
-      })).filter((platform) => platform.projects.length),
-    [filtered],
+      PROJECT_PLATFORMS.flatMap((item) =>
+        platform && platform !== item.value
+          ? []
+          : matches.filter((map) => map.platform === item.value),
+      ),
+    [matches, platform],
   );
+  const busy = loading && !mapsUpdatedAt;
 
   const createMap = async () => {
     setCreating(true);
@@ -103,32 +119,61 @@ export default function MapCenter() {
   return (
     <div className="page-stack page-enter map-center-page">
       <SectionHead
-        eyebrow="PROJECT DIRECTORY"
         title="项目中心"
         description={
-          isAdmin
-            ? "按平台查看全部项目，并配置用户访问权限。"
-            : "仅显示管理员已授权给你的项目和功能。"
+          mapsUpdatedAt
+            ? "数据更新于 " +
+              mapsUpdatedAt.toLocaleTimeString("zh-CN", { hour12: false }) +
+              " · 每分钟刷新"
+            : "按平台查看已授权的项目"
         }
         actions={
-          isAdmin && (
-            <Button
-              variant="primary"
-              icon={Plus}
-              onClick={() => {
-                setCreateError("");
-                setCreateOpen(true);
-              }}
-            >
-              新建项目
+          <>
+            <Button icon={RefreshCw} onClick={refreshMaps} disabled={loading}>
+              {loading ? "刷新中…" : "刷新"}
             </Button>
-          )
+            {isAdmin && (
+              <Button
+                variant="primary"
+                icon={Plus}
+                onClick={() => {
+                  setCreateError("");
+                  setCreateOpen(true);
+                }}
+              >
+                新建项目
+              </Button>
+            )}
+          </>
         }
       />
-      <div className="toolbar-row">
+      {!busy && <ProjectSummary projects={filtered} />}
+      <div className="directory-tools">
+        <nav aria-label="选择项目平台" className="platform-filter">
+          {[{ label: "全部项目", value: "" }, ...PROJECT_PLATFORMS].map(
+            (item) => (
+              <button
+                type="button"
+                key={item.value}
+                aria-pressed={platform === item.value}
+                onClick={() => setPlatform(item.value)}
+              >
+                {item.label}{" "}
+                <span>
+                  {
+                    matches.filter(
+                      (m) => !item.value || m.platform === item.value,
+                    ).length
+                  }
+                </span>
+              </button>
+            ),
+          )}
+        </nav>
         <div className="search-box">
           <Search size={16} />
           <input
+            type="search"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             placeholder="搜索项目名称或 ID"
@@ -140,22 +185,23 @@ export default function MapCenter() {
             type="button"
             className={view === "list" ? "active" : ""}
             onClick={() => setView("list")}
+            aria-label="列表视图"
             aria-pressed={view === "list"}
           >
             <List size={16} />
-            列表视图
+            <span>列表</span>
           </button>
           <button
             type="button"
             className={view === "grid" ? "active" : ""}
             onClick={() => setView("grid")}
+            aria-label="卡片视图"
             aria-pressed={view === "grid"}
           >
             <Grid2X2 size={16} />
-            卡片视图
+            <span>卡片</span>
           </button>
         </div>
-        <span className="result-count">共 {filtered.length} 个项目</span>
       </div>
 
       {loadError && maps.length > 0 && (
@@ -167,85 +213,27 @@ export default function MapCenter() {
         />
       )}
 
-      {loading && !maps.length ? (
+      {busy ? (
         <div className="loading-state">正在读取项目数据…</div>
       ) : loadError && !maps.length ? (
         <ErrorState description={loadError} onRetry={refreshMaps} />
       ) : filtered.length ? (
-        <div className="platform-groups">
-          {platformGroups.map((platform, platformIndex) => (
-            <section className="platform-group" key={platform.value}>
-              <header className="platform-group-head">
-                <span>{String(platformIndex + 1).padStart(2, "0")}</span>
-                <div>
-                  <h2>{platform.label}</h2>
-                  <p>{platform.description}</p>
-                </div>
-                <small>{platform.projects.length} 个项目</small>
-              </header>
-              <div className={`map-list map-list-${view}`}>
-                {platform.projects.map((map) => (
-                  <Link
-                    className="map-card"
-                    key={map.id}
-                    to={`/maps/${map.id}/metrics`}
-                    aria-label={`打开项目 ${map.name}`}
-                  >
-                    <div
-                      className={`map-cover ${map.coverPath ? "has-cover" : "is-placeholder"}`}
-                    >
-                      <img
-                        src={map.coverPath || "/assets/fengqi-mark.svg?v=attio"}
-                        alt={map.coverPath ? `${map.name} 封面` : ""}
-                        loading="lazy"
-                        decoding="async"
-                      />
-                      <div className="map-cover-shade" />
-                      <span className="map-open-icon" aria-hidden="true">
-                        <ArrowUpRight size={18} />
-                      </span>
-                    </div>
-                    <div className="map-card-body">
-                      <div className="map-title-row">
-                        <div>
-                          <span>
-                            PROJECT / {String(map.id).padStart(3, "0")}
-                          </span>
-                          <h3>{map.name}</h3>
-                        </div>
-                      </div>
-                      <div className="map-meta">
-                        <span>
-                          <small>项目 ID</small>
-                          <b>{map.id}</b>
-                        </span>
-                        <span>
-                          <small>累计用户</small>
-                          <b>{formatNumber(map.cumulativeUsers)}</b>
-                        </span>
-                        <span className="map-meta-games">
-                          <small>累计有效局</small>
-                          <b>{formatNumber(map.totalGameCount)}</b>
-                        </span>
-                      </div>
-                      <div className="map-card-foot">
-                        <span>负责人 · {map.ownerName || "未指定"}</span>
-                        <span>更新 {formatDate(map.updatedAt)}</span>
-                      </div>
-                    </div>
-                  </Link>
-                ))}
-              </div>
-            </section>
+        <div className={"directory-projects view-" + view}>
+          {filtered.map((map) => (
+            <ProjectCard key={map.id} map={map} isAdmin={isAdmin} />
           ))}
         </div>
       ) : (
         <EmptyState
           icon={ShieldCheck}
-          title={search.trim() ? "没有匹配的项目" : "当前没有可访问的项目"}
+          title={
+            search.trim() || platform
+              ? "没有匹配的项目"
+              : "当前没有可访问的项目"
+          }
           description={
-            search.trim()
-              ? "请尝试其他项目名称或 ID。"
+            search.trim() || platform
+              ? "请切换平台或尝试其他项目名称、ID。"
               : isAdmin
                 ? "创建第一个项目后即可开始接入游戏客户端。"
                 : "请联系管理员为账号分配地图与功能权限。"

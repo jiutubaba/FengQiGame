@@ -1,25 +1,20 @@
+import LeaderboardEditor from "./LeaderboardEditor";
+import LeaderboardEntries from "./LeaderboardEntries";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
-import { Ban, Edit3, Plus, Save, Search, Trash2, Trophy } from "lucide-react";
+import { Edit3, Plus, Save, Search, Trash2, Trophy } from "lucide-react";
 import { api } from "../../api/client";
 import {
   Badge,
   Button,
   EmptyState,
   ErrorState,
-  Field,
   FilterSummary,
   InlineAlert,
-  Modal,
-  Switch,
   useConfirm,
   useToast,
 } from "../../components/ui";
-import {
-  formatDate,
-  formatLeaderboardScore,
-  formatNumber,
-} from "../../utils/format";
+import { formatDate, formatNumber } from "../../utils/format";
 
 export default function LeaderboardsPanel({ mapId, can }) {
   const [viewParams, setViewParams] = useSearchParams();
@@ -29,6 +24,8 @@ export default function LeaderboardsPanel({ mapId, can }) {
     const value = Number.parseInt(viewParams.get("leaderboard") || "", 10);
     return Number.isFinite(value) && value > 0 ? value : null;
   });
+  const [overviewOpen, setOverviewOpen] = useState(false);
+  const [batchOpen, setBatchOpen] = useState(false);
   const [detail, setDetail] = useState(null);
   const [query, setQuery] = useState(() => viewParams.get("q") || "");
   const [snapshotId, setSnapshotId] = useState(
@@ -39,6 +36,8 @@ export default function LeaderboardsPanel({ mapId, can }) {
   const [listLoading, setListLoading] = useState(true);
   const [listLoadError, setListLoadError] = useState("");
   const [detailLoadError, setDetailLoadError] = useState("");
+  const [publishing, setPublishing] = useState(false);
+  const publishPending = useRef(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const saveInFlight = useRef(false);
@@ -47,7 +46,11 @@ export default function LeaderboardsPanel({ mapId, can }) {
   const [batchDeleting, setBatchDeleting] = useState(false);
   const [clearingEntries, setClearingEntries] = useState(false);
   const [batchError, setBatchError] = useState("");
-  const entriesDeleting = batchDeleting || clearingEntries;
+  useEffect(() => {
+    setBatchOpen(false);
+    setOverviewOpen(false);
+  }, [selectedId, snapshotId]);
+  const entriesDeleting = batchDeleting || clearingEntries || publishing;
   const leaderboardRequestId = useRef(0);
   const entriesRequestId = useRef(0);
   const confirmAction = useConfirm();
@@ -187,6 +190,8 @@ export default function LeaderboardsPanel({ mapId, can }) {
   };
 
   const publish = async () => {
+    if (publishPending.current || entriesDeleting || loading || detailLoadError)
+      return;
     const current = leaderboards.find((item) => item.id === selectedId);
     if (
       !current ||
@@ -199,6 +204,10 @@ export default function LeaderboardsPanel({ mapId, can }) {
       }))
     )
       return;
+    if (publishPending.current) return;
+    publishPending.current = true;
+    setPublishing(true);
+    setBatchError("");
     try {
       const snapshot = await api(
         `/api/maps/${mapId}/leaderboards/${selectedId}/publish`,
@@ -208,14 +217,18 @@ export default function LeaderboardsPanel({ mapId, can }) {
       toast(`已发布 ${snapshot.entryCount} 条榜单记录`);
       await loadLeaderboards();
     } catch (error) {
-      toast(error.message, "danger");
+      setBatchError(error.message);
+    } finally {
+      publishPending.current = false;
+      setPublishing(false);
     }
   };
 
   const removeLeaderboard = async () => {
-    const current = leaderboards.find((item) => item.id === selectedId);
+    const current = leaderboards.find((item) => item.id === editing?.id);
     if (
       !current ||
+      saving ||
       !(await confirmAction({
         title: "删除排行榜",
         description: `确认删除排行榜“${current.name}”及全部快照？`,
@@ -224,16 +237,25 @@ export default function LeaderboardsPanel({ mapId, can }) {
       }))
     )
       return;
+    if (saveInFlight.current) return;
+    saveInFlight.current = true;
+    setSaving(true);
+    setSaveError("");
     try {
       await api(`/api/maps/${mapId}/leaderboards/${current.id}`, {
         method: "DELETE",
       });
+      setEditing(null);
+      setSnapshotId("");
       setSelectedId(null);
       setDetail(null);
       toast("排行榜已删除");
-      loadLeaderboards();
+      await loadLeaderboards();
     } catch (error) {
-      toast(error.message, "danger");
+      setSaveError(error.message);
+    } finally {
+      saveInFlight.current = false;
+      setSaving(false);
     }
   };
 
@@ -439,6 +461,7 @@ export default function LeaderboardsPanel({ mapId, can }) {
                   {manageable && (
                     <Button
                       icon={Edit3}
+                      disabled={entriesDeleting}
                       onClick={() => setEditing({ ...current })}
                     >
                       编辑配置
@@ -450,10 +473,16 @@ export default function LeaderboardsPanel({ mapId, can }) {
                         variant="primary"
                         icon={Save}
                         onClick={publish}
-                        disabled={!current.entryCount || entriesDeleting}
+                        disabled={
+                          !current.entryCount ||
+                          entriesDeleting ||
+                          loading ||
+                          !!detailLoadError ||
+                          !!blockingEntryId
+                        }
                         title="将当前实时候选池的前 100 名发布为不可变快照"
                       >
-                        发布前 100 名
+                        {publishing ? "正在发布…" : "发布前 100 名"}
                       </Button>
                       {!current.entryCount && <small>暂无候选，不能发布</small>}
                     </span>
@@ -461,7 +490,25 @@ export default function LeaderboardsPanel({ mapId, can }) {
                 </div>
               </div>
 
-              <div className="operations-context-line">
+              <button
+                type="button"
+                className="leaderboard-overview-toggle"
+                onClick={() => setOverviewOpen(!overviewOpen)}
+                aria-expanded={overviewOpen}
+              >
+                <span>
+                  {current.latestPublishedAt
+                    ? "最近发布 " + formatDate(current.latestPublishedAt)
+                    : "尚未发布"}
+                </span>
+                <span>{overviewOpen ? "收起详情" : "榜单详情"}</span>
+              </button>
+              <div
+                className={
+                  "operations-context-line leaderboard-overview" +
+                  (overviewOpen ? " is-open" : "")
+                }
+              >
                 <div>
                   <span>榜单 Key</span>
                   <code>{current.leaderboardKey}</code>
@@ -527,6 +574,15 @@ export default function LeaderboardsPanel({ mapId, can }) {
                     发布快照
                   </button>
                 </div>
+                {manageable && !snapshotId && (
+                  <Button
+                    size="sm"
+                    aria-pressed={batchOpen}
+                    onClick={() => setBatchOpen((value) => !value)}
+                  >
+                    {batchOpen ? "收起管理" : "榜单管理"}
+                  </Button>
+                )}
                 {snapshotId && (
                   <select
                     className="input snapshot-select"
@@ -571,46 +627,51 @@ export default function LeaderboardsPanel({ mapId, can }) {
                 />
               )}
 
-              {manageable && !snapshotId && (
-                <div className="module-toolbar">
-                  <span>
-                    已选 {selectedEntryIds.length} 条 · 全选仅包含当前显示的记录
-                  </span>
-                  <div className="section-actions">
-                    <Button
-                      icon={Trash2}
-                      variant="danger"
-                      disabled={
-                        loading ||
-                        Boolean(detailLoadError) ||
-                        entriesDeleting ||
-                        blockingEntryId !== null
-                      }
-                      onClick={clearEntries}
-                    >
-                      {clearingEntries ? "正在清空…" : "清空实时榜"}
-                    </Button>
-                    <Button
-                      icon={Trash2}
-                      variant="danger"
-                      disabled={
-                        !selectedEntryIds.length ||
-                        loading ||
-                        Boolean(detailLoadError) ||
-                        entriesDeleting ||
-                        blockingEntryId !== null
-                      }
-                      onClick={removeSelectedEntries}
-                    >
-                      {batchDeleting ? "正在移除…" : "批量移除"}
-                    </Button>
+              {manageable &&
+                !snapshotId &&
+                (batchOpen || selectedEntryIds.length > 0) && (
+                  <div className="module-toolbar">
+                    <span>
+                      已选 {selectedEntryIds.length} 条 ·
+                      全选仅包含当前显示的记录
+                    </span>
+                    <div className="section-actions">
+                      {batchOpen && (
+                        <Button
+                          icon={Trash2}
+                          variant="danger"
+                          disabled={
+                            loading ||
+                            Boolean(detailLoadError) ||
+                            entriesDeleting ||
+                            blockingEntryId !== null
+                          }
+                          onClick={clearEntries}
+                        >
+                          {clearingEntries ? "正在清空…" : "清空实时榜"}
+                        </Button>
+                      )}
+                      <Button
+                        icon={Trash2}
+                        variant="danger"
+                        disabled={
+                          !selectedEntryIds.length ||
+                          loading ||
+                          Boolean(detailLoadError) ||
+                          entriesDeleting ||
+                          blockingEntryId !== null
+                        }
+                        onClick={removeSelectedEntries}
+                      >
+                        {batchDeleting ? "正在移除…" : "批量移除"}
+                      </Button>
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
               {batchError && (
                 <InlineAlert
                   tone="danger"
-                  title="实时榜移除失败"
+                  title="榜单操作失败"
                   description={batchError}
                 />
               )}
@@ -624,142 +685,20 @@ export default function LeaderboardsPanel({ mapId, can }) {
                   onRetry={loadEntries}
                 />
               ) : entries.length ? (
-                <div className="table-shell leaderboard-table-shell">
-                  <table className="data-table">
-                    <thead>
-                      <tr>
-                        {manageable && !snapshotId && (
-                          <th className="check-cell">
-                            <label className="leaderboard-entry-check">
-                              <input
-                                type="checkbox"
-                                aria-label="全选当前显示的排行榜记录"
-                                checked={
-                                  entries.length > 0 &&
-                                  selectedEntryIds.length === entries.length
-                                }
-                                ref={(element) => {
-                                  if (element)
-                                    element.indeterminate =
-                                      selectedEntryIds.length > 0 &&
-                                      selectedEntryIds.length < entries.length;
-                                }}
-                                disabled={
-                                  loading ||
-                                  entriesDeleting ||
-                                  Boolean(detailLoadError)
-                                }
-                                onChange={(event) =>
-                                  setSelectedEntryIds(
-                                    event.target.checked
-                                      ? entries.map((entry) => entry.id)
-                                      : [],
-                                  )
-                                }
-                              />
-                            </label>
-                          </th>
-                        )}
-                        <th>名次</th>
-                        <th>玩家</th>
-                        <th>UID</th>
-                        <th>游戏等级</th>
-                        <th>{current.valueLabel}</th>
-                        <th>游戏次数</th>
-                        <th>更新时间</th>
-                        {manageable && !snapshotId && (
-                          <th className="align-right">操作</th>
-                        )}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {entries.map((entry) => (
-                        <tr
-                          key={`${snapshotId || "live"}-${entry.rank}-${entry.uid}`}
-                        >
-                          {manageable && !snapshotId && (
-                            <td className="check-cell">
-                              <label className="leaderboard-entry-check">
-                                <input
-                                  type="checkbox"
-                                  aria-label={`选择 ${entry.name}（${entry.uid}）`}
-                                  checked={selectedEntryIds.includes(entry.id)}
-                                  disabled={
-                                    loading ||
-                                    entriesDeleting ||
-                                    Boolean(detailLoadError)
-                                  }
-                                  onChange={(event) =>
-                                    setSelectedEntryIds((ids) =>
-                                      event.target.checked
-                                        ? [...ids, entry.id]
-                                        : ids.filter((id) => id !== entry.id),
-                                    )
-                                  }
-                                />
-                              </label>
-                            </td>
-                          )}
-                          <td>
-                            <span
-                              className={`rank-number ${entry.rank <= 3 ? `rank-${entry.rank}` : ""}`}
-                            >
-                              {entry.rank}
-                            </span>
-                          </td>
-                          <td>
-                            <strong>{entry.name}</strong>
-                          </td>
-                          <td>
-                            <code>{entry.uid}</code>
-                          </td>
-                          <td>{entry.gameLevel || "—"}</td>
-                          <td>
-                            <strong title={String(entry.score)}>
-                              {formatLeaderboardScore(entry.score)}
-                            </strong>
-                          </td>
-                          <td>{formatNumber(entry.gameCount)}</td>
-                          <td className="muted-cell">
-                            {formatDate(entry.updatedAt)}
-                          </td>
-                          {manageable && !snapshotId && (
-                            <td className="align-right">
-                              <span className="table-action-group">
-                                <button
-                                  className="table-action danger"
-                                  disabled={
-                                    blockingEntryId === entry.id ||
-                                    entriesDeleting ||
-                                    loading
-                                  }
-                                  onClick={() => removeEntry(entry)}
-                                >
-                                  <Trash2 size={14} />
-                                  移除
-                                </button>
-                                <button
-                                  className="table-action danger"
-                                  disabled={
-                                    blockingEntryId === entry.id ||
-                                    entriesDeleting ||
-                                    loading
-                                  }
-                                  onClick={() => blockEntryPlayer(entry)}
-                                >
-                                  <Ban size={14} />
-                                  {blockingEntryId === entry.id
-                                    ? "处理中…"
-                                    : "拉黑"}
-                                </button>
-                              </span>
-                            </td>
-                          )}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <LeaderboardEntries
+                  valueLabel={current.valueLabel}
+                  entries={entries}
+                  snapshotId={snapshotId}
+                  manageable={manageable}
+                  selectedEntryIds={selectedEntryIds}
+                  setSelectedEntryIds={setSelectedEntryIds}
+                  loading={loading}
+                  entriesDeleting={entriesDeleting}
+                  detailLoadError={detailLoadError}
+                  blockingEntryId={blockingEntryId}
+                  removeEntry={removeEntry}
+                  blockEntryPlayer={blockEntryPlayer}
+                />
               ) : (
                 <EmptyState
                   icon={Trophy}
@@ -801,141 +740,19 @@ export default function LeaderboardsPanel({ mapId, can }) {
         </section>
       </div>
 
-      <Modal
-        open={Boolean(editing)}
-        onClose={() => {
+      <LeaderboardEditor
+        editing={editing}
+        setEditing={setEditing}
+        close={() => {
           if (saveInFlight.current) return;
           setEditing(null);
           setSaveError("");
         }}
-        title={`${editing?.id ? "编辑" : "新建"}排行榜`}
-        eyebrow="LEADERBOARD DEFINITION"
-        footer={
-          <>
-            {editing?.id && (
-              <Button
-                variant="danger"
-                onClick={removeLeaderboard}
-                disabled={saving}
-              >
-                删除排行榜
-              </Button>
-            )}
-            <Button
-              disabled={saving}
-              onClick={() => {
-                setEditing(null);
-                setSaveError("");
-              }}
-            >
-              取消
-            </Button>
-            <Button
-              variant="primary"
-              onClick={save}
-              disabled={
-                saving ||
-                !editing?.leaderboardKey ||
-                !editing?.name ||
-                !editing?.valueLabel
-              }
-            >
-              {saving ? "正在保存…" : "保存"}
-            </Button>
-          </>
-        }
-      >
-        {saveError && (
-          <InlineAlert
-            tone="danger"
-            title="排行榜保存失败"
-            description={saveError}
-          />
-        )}
-        {editing && (
-          <>
-            <Field label="榜单名称">
-              <input
-                className="input"
-                value={editing.name}
-                onChange={(event) =>
-                  setEditing({ ...editing, name: event.target.value })
-                }
-                placeholder="例如 落地战力榜"
-              />
-            </Field>
-            <Field
-              label="榜单 Key"
-              hint={
-                editing.id
-                  ? "客户端接口的稳定标识，创建后不可修改"
-                  : "客户端上报和查询时使用，创建后不可修改"
-              }
-            >
-              <input
-                className="input"
-                value={editing.leaderboardKey}
-                disabled={Boolean(editing.id)}
-                onChange={(event) =>
-                  setEditing({ ...editing, leaderboardKey: event.target.value })
-                }
-                placeholder="game_power"
-              />
-            </Field>
-            <div className="field-grid-two">
-              <Field label="数值名称">
-                <input
-                  className="input"
-                  value={editing.valueLabel}
-                  onChange={(event) =>
-                    setEditing({ ...editing, valueLabel: event.target.value })
-                  }
-                  placeholder="战力"
-                />
-              </Field>
-              <Field label="排序方式">
-                <select
-                  className="input"
-                  value={editing.sortDirection}
-                  onChange={(event) =>
-                    setEditing({
-                      ...editing,
-                      sortDirection: event.target.value,
-                    })
-                  }
-                >
-                  <option value="desc">数值越高越靠前</option>
-                  <option value="asc">数值越低越靠前</option>
-                </select>
-              </Field>
-            </div>
-            <Field label="分数更新策略">
-              <select
-                className="input"
-                value={editing.scoreUpdateMode}
-                onChange={(event) =>
-                  setEditing({
-                    ...editing,
-                    scoreUpdateMode: event.target.value,
-                  })
-                }
-              >
-                <option value="latest">每日首份样本覆盖当前成绩</option>
-                <option value="best">每日首份样本仅在更优时更新</option>
-                <option value="realtime_latest">实时更新样本</option>
-                <option value="realtime_best">实时更新更优样本</option>
-              </select>
-            </Field>
-            <Field label="接收上报">
-              <Switch
-                checked={editing.enabled}
-                onChange={(value) => setEditing({ ...editing, enabled: value })}
-                label={editing.enabled ? "已启用" : "已停用"}
-              />
-            </Field>
-          </>
-        )}
-      </Modal>
+        saving={saving}
+        save={save}
+        saveError={saveError}
+        removeLeaderboard={removeLeaderboard}
+      />
     </>
   );
 }

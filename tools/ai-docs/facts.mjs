@@ -222,7 +222,7 @@ async function collectFrontendRoutes() {
 
 async function collectTests() {
   const files = await walkFiles("server/tests", {
-    filter: (file) => file.endsWith(".test.js"),
+    filter: (file) => /\.test\.jsx?$/.test(file),
   });
   return Promise.all(
     files.map(async (file) => {
@@ -240,7 +240,7 @@ async function collectTests() {
 async function collectSourceFiles() {
   const files = [
     ...(await walkFiles("server", {
-      filter: (file) => /\.(js|sql)$/.test(file),
+      filter: (file) => /\.(jsx?|sql)$/.test(file),
     })),
     ...(await walkFiles("src", {
       filter: (file) => /\.(js|jsx|css)$/.test(file),

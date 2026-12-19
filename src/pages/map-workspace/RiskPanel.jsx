@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { Plus, RefreshCw, Search, ShieldAlert } from "lucide-react";
-import { api } from "../../api/client";
+import PaginationControls from "./PaginationControls";
+import { api, apiPage } from "../../api/client";
 import {
   Badge,
   Button,
@@ -61,8 +62,24 @@ export default function RiskPanel({ mapId, can }) {
     if (value === "all") return "";
     return Object.hasOwn(riskStatusLabels, value) ? value : "open";
   });
+  const [severity, setSeverity] = useState(() =>
+    Object.hasOwn(severityLabels, viewParams.get("severity"))
+      ? viewParams.get("severity")
+      : "",
+  );
+  const [page, setPage] = useState(() =>
+    Math.max(1, Number.parseInt(viewParams.get("page"), 10) || 1),
+  );
+  const [pagination, setPagination] = useState({
+    page: 1,
+    limit: 20,
+    total: 0,
+  });
   const [editingRule, setEditingRule] = useState(null);
   const [resolving, setResolving] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
+  const resolutionPending = useRef(false);
+  const [resolutionError, setResolutionError] = useState("");
   const [loading, setLoading] = useState(true);
   const [ruleLoading, setRuleLoading] = useState(true);
   const [eventLoadError, setEventLoadError] = useState("");
@@ -92,20 +109,30 @@ export default function RiskPanel({ mapId, can }) {
     setLoading(true);
     setEventLoadError("");
     try {
-      const params = new URLSearchParams({ limit: "100" });
+      const params = new URLSearchParams({ limit: "20", page: String(page) });
+      if (severity) params.set("severity", severity);
       if (query.trim()) params.set("q", query.trim());
       if (status) params.set("status", status);
-      const result = await api(`/api/maps/${mapId}/risk/events?${params}`);
+      const result = await apiPage(`/api/maps/${mapId}/risk/events?${params}`);
       if (requestId !== eventRequestId.current) return;
-      setEvents(result.items);
-      setSummary(result.summary);
+      const last = Math.max(
+        1,
+        Math.ceil(result.pagination.total / result.pagination.limit),
+      );
+      if (page > last) {
+        setPage(last);
+        return;
+      }
+      setPagination(result.pagination);
+      setEvents(result.data.items);
+      setSummary(result.data.summary);
     } catch (error) {
       if (requestId === eventRequestId.current)
         setEventLoadError(error.message);
     } finally {
       if (requestId === eventRequestId.current) setLoading(false);
     }
-  }, [mapId, query, status]);
+  }, [mapId, query, status, severity, page]);
 
   useEffect(() => {
     loadRules();
@@ -120,8 +147,10 @@ export default function RiskPanel({ mapId, can }) {
     const next = new URLSearchParams();
     if (query.trim()) next.set("q", query.trim());
     next.set("status", status || "all");
+    if (severity) next.set("severity", severity);
+    if (page > 1) next.set("page", String(page));
     setViewParams(next, { replace: true });
-  }, [query, setViewParams, status]);
+  }, [query, setViewParams, status, severity, page]);
   useEffect(() => {
     const timer = setTimeout(loadEvents, 180);
     return () => {
@@ -178,7 +207,8 @@ export default function RiskPanel({ mapId, can }) {
     }
   };
 
-  const startResolve = (event) =>
+  const startResolve = (event) => {
+    setResolutionError("");
     setResolving({
       ...event,
       nextStatus: event.status,
@@ -187,8 +217,13 @@ export default function RiskPanel({ mapId, can }) {
       nextRankBan: event.rankBan,
       note: event.details?.resolutionNote || "",
     });
+  };
 
   const resolve = async () => {
+    if (!resolving || resolutionPending.current) return;
+    resolutionPending.current = true;
+    setSubmitting(true);
+    setResolutionError("");
     try {
       await api(`/api/maps/${mapId}/risk/events/${resolving.id}`, {
         method: "PATCH",
@@ -204,31 +239,45 @@ export default function RiskPanel({ mapId, can }) {
       toast("风险事件已完成处置");
       loadEvents();
     } catch (error) {
-      toast(error.message, "danger");
+      setResolutionError(error.message);
+    } finally {
+      setSubmitting(false);
+      resolutionPending.current = false;
     }
   };
 
   return (
     <>
-      <div className="operations-context-line risk-summary-line">
-        <div>
-          <span>待处置</span>
-          <strong>{formatNumber(summary.open)}</strong>
-        </div>
-        <div>
-          <span>紧急事件</span>
-          <strong className="danger-text">
-            {formatNumber(summary.critical)}
-          </strong>
-        </div>
-        <div>
-          <span>已封禁</span>
-          <strong>{formatNumber(summary.blocked)}</strong>
-        </div>
-        <div>
-          <span>累计事件</span>
-          <strong>{formatNumber(summary.total)}</strong>
-        </div>
+      <div className="risk-overview" aria-label="风险事件快速筛选">
+        {[
+          ["open", "待处置", "open", ""],
+          ["critical", "紧急待处置", "open", "critical"],
+          ["blocked", "已封禁", "blocked", ""],
+          ["total", "全部事件", "", ""],
+        ].map(([key, label, filter, level]) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={
+              status === filter && severity === level && !query.trim()
+            }
+            onClick={() => {
+              setPage(1);
+              setQuery("");
+              setStatus(filter);
+              setSeverity(level);
+            }}
+          >
+            <span>{label}</span>
+            <strong
+              className={
+                key === "critical" && summary.critical ? "danger-text" : ""
+              }
+            >
+              {formatNumber(summary[key])}
+            </strong>
+          </button>
+        ))}
       </div>
 
       <div className="module-toolbar operations-toolbar">
@@ -237,7 +286,10 @@ export default function RiskPanel({ mapId, can }) {
             <Search size={16} />
             <input
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => {
+                setPage(1);
+                setQuery(event.target.value);
+              }}
               placeholder="玩家、UID 或规则"
               aria-label="搜索风险事件中的玩家、UID 或规则"
             />
@@ -246,11 +298,30 @@ export default function RiskPanel({ mapId, can }) {
             className="input status-filter"
             aria-label="风险事件状态"
             value={status}
-            onChange={(event) => setStatus(event.target.value)}
+            onChange={(event) => {
+              setPage(1);
+              setStatus(event.target.value);
+            }}
           >
             <option value="">全部状态</option>
             {Object.entries(riskStatusLabels).map(([value, label]) => (
               <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <select
+            className="input status-filter"
+            aria-label="风险等级"
+            value={severity}
+            onChange={(e) => {
+              setPage(1);
+              setSeverity(e.target.value);
+            }}
+          >
+            <option value="">全部等级</option>
+            {Object.entries(severityLabels).map(([key, label]) => (
+              <option key={key} value={key}>
                 {label}
               </option>
             ))}
@@ -264,12 +335,15 @@ export default function RiskPanel({ mapId, can }) {
       <FilterSummary
         items={[
           ...(query.trim() ? [`搜索：${query.trim()}`] : []),
+          ...(severity ? ["等级：" + severityLabels[severity]] : []),
           `状态：${status ? riskStatusLabels[status] : "全部状态"}`,
         ]}
-        resultText={loading ? "正在更新…" : `当前返回 ${events.length} 条事件`}
+        resultText={loading ? "正在更新…" : `共 ${pagination.total} 条事件`}
         onClear={() => {
           setQuery("");
           setStatus("");
+          setPage(1);
+          setSeverity("");
         }}
       />
 
@@ -301,7 +375,7 @@ export default function RiskPanel({ mapId, can }) {
               onRetry={loadEvents}
             />
           ) : events.length ? (
-            <div className="table-shell">
+            <div className="table-shell risk-results compact-rows">
               <table className="data-table">
                 <thead>
                   <tr>
@@ -316,7 +390,7 @@ export default function RiskPanel({ mapId, can }) {
                 </thead>
                 <tbody>
                   {events.map((event) => (
-                    <tr key={event.id}>
+                    <tr key={event.id} className={"risk-" + event.severity}>
                       <td>
                         <Badge tone={severityTone(event.severity)}>
                           {severityLabels[event.severity]}
@@ -332,7 +406,10 @@ export default function RiskPanel({ mapId, can }) {
                         <strong>{event.ruleName}</strong>
                         <small className="cell-subline">{event.ruleKey}</small>
                       </td>
-                      <td>{formatNumber(event.count)}</td>
+                      <td>
+                        {formatNumber(event.count)}
+                        <span className="mobile-cell-label"> 次</span>
+                      </td>
                       <td>
                         <Badge tone={riskStatusTone(event.status)}>
                           {riskStatusLabels[event.status]}
@@ -356,6 +433,13 @@ export default function RiskPanel({ mapId, can }) {
                   ))}
                 </tbody>
               </table>
+              {pagination.total > pagination.limit && (
+                <PaginationControls
+                  pagination={pagination}
+                  onPageChange={setPage}
+                  noun="条事件"
+                />
+              )}
             </div>
           ) : (
             <EmptyState
@@ -529,22 +613,38 @@ export default function RiskPanel({ mapId, can }) {
 
       <Modal
         open={Boolean(resolving)}
-        onClose={() => setResolving(null)}
+        onClose={() => {
+          if (!resolutionPending.current) setResolving(null);
+        }}
+        closeOnBackdrop={!submitting}
+        closeOnEscape={!submitting}
         title={`处置风险事件 · ${resolving?.playerName || ""}`}
         eyebrow="RISK RESOLUTION"
         wide
         danger={resolving?.severity === "critical"}
         footer={
           <>
-            <Button onClick={() => setResolving(null)}>取消</Button>
-            <Button variant="primary" onClick={resolve}>
-              保存处置结果
+            <Button disabled={submitting} onClick={() => setResolving(null)}>
+              取消
+            </Button>
+            <Button variant="primary" disabled={submitting} onClick={resolve}>
+              {submitting ? "保存中…" : "保存处置结果"}
             </Button>
           </>
         }
       >
+        {resolutionError && (
+          <InlineAlert
+            tone="danger"
+            title="保存处置结果失败"
+            description={resolutionError}
+          />
+        )}
         {resolving && (
-          <div className="resolution-layout">
+          <div
+            className="resolution-layout"
+            inert={submitting ? true : undefined}
+          >
             <div>
               <Field label="事件状态">
                 <select

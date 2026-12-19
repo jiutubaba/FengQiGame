@@ -1,0 +1,20 @@
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .gift-player-skeleton i,
+  .gift-player-skeleton b,
+  .gift-player-skeleton small,
+  .gift-tab-panel,
+  .gift-player-list > label {
+    animation: none !important;
+  }
+}

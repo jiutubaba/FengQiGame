@@ -4,10 +4,10 @@
 
 - 项目：`fengqi-game-admin`
 - 版本：`1.0.0`
-- API 路由：107
+- API 路由：108
 - 地图权限：17
 - 客户端权限：11
-- 数据库迁移：7
+- 数据库迁移：11
 
 ## 地图权限
 
@@ -65,23 +65,23 @@
 | PATCH | `/api/auth/profile` | requireAuth | `server/routes/auth.js` |
 | POST | `/api/auth/register` | public | `server/routes/auth.js` |
 | POST | `/api/fq/analytics/events` | api:game.metrics.write, loadApiKey | `server/routes/game.js` |
-| GET | `/api/fq/archives/global` | api:game.archives.read, loadApiKey | `server/routes/game.js` |
-| POST | `/api/fq/archives/global/save` | api:game.archives.write, loadApiKey | `server/routes/game.js` |
-| GET | `/api/fq/archives/players/:uid` | api:game.archives.read, loadApiKey | `server/routes/game.js` |
-| POST | `/api/fq/archives/players/:uid/save` | api:game.archives.write, loadApiKey | `server/routes/game.js` |
-| POST | `/api/fq/bootstrap` | api:game.archives.read, loadApiKey | `server/routes/game.js` |
-| POST | `/api/fq/deliveries/query` | api:game.gifts.read, loadApiKey | `server/routes/game.js` |
-| POST | `/api/fq/leaderboards/:leaderboardKey/entries` | api:game.leaderboards.write, loadApiKey | `server/routes/game.js` |
-| POST | `/api/fq/leaderboards/:leaderboardKey/query` | api:game.leaderboards.read, loadApiKey | `server/routes/game.js` |
-| POST | `/api/fq/logs` | api:game.logs.write, loadApiKey | `server/routes/game.js` |
-| POST | `/api/fq/messages/:messageId/ack` | api:game.messages.read, loadApiKey | `server/routes/game.js` |
-| POST | `/api/fq/metrics` | api:game.metrics.write, loadApiKey | `server/routes/game.js` |
-| POST | `/api/fq/metrics/sessions/end` | api:game.metrics.write, loadApiKey | `server/routes/game.js` |
-| POST | `/api/fq/metrics/sessions/heartbeat` | api:game.metrics.write, loadApiKey | `server/routes/game.js` |
-| POST | `/api/fq/metrics/sessions/start` | api:game.metrics.write, loadApiKey | `server/routes/game.js` |
-| POST | `/api/fq/players/upsert` | api:game.players.write, loadApiKey | `server/routes/game.js` |
-| POST | `/api/fq/points/:pointKey/increment` | api:game.points.write, loadApiKey | `server/routes/game.js` |
-| POST | `/api/fq/risk/events` | api:game.risk.write, loadApiKey | `server/routes/game.js` |
+| GET | `/api/fq/archives/global` | api:game.archives.read, loadApiKey | `server/routes/game/archives.js` |
+| POST | `/api/fq/archives/global/save` | api:game.archives.write, loadApiKey | `server/routes/game/archives.js` |
+| GET | `/api/fq/archives/players/:uid` | api:game.archives.read, loadApiKey | `server/routes/game/archives.js` |
+| POST | `/api/fq/archives/players/:uid/save` | api:game.archives.write, loadApiKey | `server/routes/game/archives.js` |
+| POST | `/api/fq/bootstrap` | api:game.archives.read, loadApiKey | `server/routes/game/archives.js` |
+| POST | `/api/fq/deliveries/query` | api:game.gifts.read, loadApiKey | `server/routes/game/operations.js` |
+| POST | `/api/fq/leaderboards/:leaderboardKey/entries` | api:game.leaderboards.write, loadApiKey | `server/routes/game/leaderboards.js` |
+| POST | `/api/fq/leaderboards/:leaderboardKey/query` | api:game.leaderboards.read, loadApiKey | `server/routes/game/leaderboards.js` |
+| POST | `/api/fq/logs` | api:game.logs.write, loadApiKey | `server/routes/game/reports.js` |
+| POST | `/api/fq/messages/:messageId/ack` | api:game.messages.read, loadApiKey | `server/routes/game/operations.js` |
+| POST | `/api/fq/metrics` | api:game.metrics.write, loadApiKey | `server/routes/game/reports.js` |
+| POST | `/api/fq/metrics/sessions/end` | api:game.metrics.write, loadApiKey | `server/routes/game/reports.js` |
+| POST | `/api/fq/metrics/sessions/heartbeat` | api:game.metrics.write, loadApiKey | `server/routes/game/reports.js` |
+| POST | `/api/fq/metrics/sessions/start` | api:game.metrics.write, loadApiKey | `server/routes/game/reports.js` |
+| POST | `/api/fq/players/upsert` | api:game.players.write, loadApiKey | `server/routes/game/reports.js` |
+| POST | `/api/fq/points/:pointKey/increment` | api:game.points.write, loadApiKey | `server/routes/game/reports.js` |
+| POST | `/api/fq/risk/events` | api:game.risk.write, loadApiKey | `server/routes/game/operations.js` |
 | GET | `/api/maps/` | requireAuth | `server/routes/maps/map-lifecycle.js` |
 | POST | `/api/maps/` | requireAdmin, requireAuth | `server/routes/maps/map-lifecycle.js` |
 | DELETE | `/api/maps/:mapId` | requireAdmin, requireAuth | `server/routes/maps/map-lifecycle.js` |
@@ -100,6 +100,7 @@
 | GET | `/api/maps/:mapId/config` | map:MAP_VIEW | `server/routes/maps/map-lifecycle.js` |
 | PUT | `/api/maps/:mapId/config` | map:MAP_EDIT | `server/routes/maps/map-lifecycle.js` |
 | GET | `/api/maps/:mapId/feedback` | map:FEEDBACK_VIEW | `server/routes/maps/feedback.js` |
+| POST | `/api/maps/:mapId/feedback/read` | map:FEEDBACK_VIEW | `server/routes/maps/feedback.js` |
 | POST | `/api/maps/:mapId/feedback/responses/batch` | map:FEEDBACK_MANAGE | `server/routes/maps/feedback.js` |
 | GET | `/api/maps/:mapId/files` | map:FILES_MANAGE | `server/routes/maps/files.js` |
 | DELETE | `/api/maps/:mapId/files/:fileId` | map:FILES_MANAGE | `server/routes/maps/files.js` |
@@ -183,6 +184,10 @@
 | `server/db/migrations/005_leaderboard_realtime_modes.sql` | — | leaderboards | `71869d9f0068` |
 | `server/db/migrations/006_optional_analytics.sql` | — | maps | `d67ab9f1c7a7` |
 | `server/db/migrations/007_difficulty_analytics.sql` | — | maps | `6e8ab154b182` |
+| `server/db/migrations/008_session_heartbeat.concurrent.sql` | — | — | `74fbd565ebb1` |
+| `server/db/migrations/009_activity_heartbeat.concurrent.sql` | — | — | `7f82efd7d025` |
+| `server/db/migrations/010_operator_feedback_and_cleanup.sql` | feedback_reads, pending_file_deletions | — | `8d47331ed76f` |
+| `server/db/migrations/011_storage_samples.sql` | system_storage_samples | — | `fa08f2800c1b` |
 
 ## 环境变量
 
@@ -214,6 +219,12 @@
 - 排行榜大整数边界精确入库、排序和发布，越界拒绝整批
 - 排行榜发布快照、风险事件幂等上报与玩家封禁形成闭环
 - 同地图多 Key 共享数据，同 UID 在不同地图仍隔离
+- 项目概览按功能授权，反馈已读只属于当前账号和地图
+- 按分钟记录最后使用仍逐次校验密钥状态与授权
+- 删除后磁盘失败可回收，绝不递归或删除仍被引用的文件
+- 风控按等级与状态筛选并分页，摘要保持全图口径
+- 同刻重复心跳不改写已有活跃记录，仍接收新 UID
+- 容量采样按日去重，仅管理员能读取聚合监测信息
 - 文件夹、文件上传、列表、下载和级联删除形成闭环
 - 公开抽奖支持报名、防重复、开奖、状态受控永久删除与级联清理
 - 报名与开奖并发时，等待活动锁后重新验证报名状态
@@ -223,6 +234,15 @@
 - 管理员运维、审计、清理、凭据停用和地图归档完整生效
 - 永久删除地图经过双重服务端校验并清除数据库与上传目录
 
+### `server/tests/unit/asset-sessions.test.js`
+
+- 只对内容哈希使用长期缓存，未命中资源不回退 HTML，带 Cookie 仍不查库
+
+### `server/tests/unit/company-layout.test.jsx`
+
+- 不同项目复用平台标识，不请求旧封面，入口按权限选择
+- 首页只保留公司标识、工作入口和备案信息
+
 ### `server/tests/unit/format.test.js`
 
 - 排行榜整数不补小数，单位换算与非整数保留两位小数
@@ -230,6 +250,7 @@
 ### `server/tests/unit/logging.test.js`
 
 - 请求凭据和响应 Set-Cookie 不写入日志
+- 访问日志只保留操作类别，问卷地址与玩家字段不入日志
 
 ### `server/tests/unit/map-deletion.test.js`
 
@@ -272,6 +293,13 @@
 - 非法 JSON 返回稳定的 400 错误码
 - 显式服务端错误保留约定的错误码并记录日志
 
+### `server/tests/unit/workspace.test.js`
+
+- 按角色选路，保留可用功能，过滤未启用分析
+- 近七天按日期截取，缺报日不填零，不把上一次快照当成上周同期
+- 留存只比较有分母的样本，变化按百分点计算
+- 只对完整前一日和连续七天基准提示显著变化
+
 ## 审计动作
 
 - `anchors.create`
@@ -283,6 +311,7 @@
 - `auth.login`
 - `auth.logout`
 - `auth.password_changed`
+- `feedback.read`
 - `file.delete`
 - `file.upload`
 - `folder.create`

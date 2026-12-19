@@ -1,0 +1,120 @@
+.pulse-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 0 5px rgba(104, 201, 149, 0.08);
+  flex: 0 0 auto;
+}
+.auth-form {
+  width: min(100%, 426px);
+  padding: 34px 36px 30px;
+  min-width: 0;
+}
+.auth-heading {
+  margin-bottom: 24px;
+}
+.auth-heading h1 {
+  margin: 0 0 5px;
+  letter-spacing: -0.03em;
+  font-size: 26px;
+  line-height: 1.5;
+  font-weight: 650;
+}
+.auth-heading p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+@media (max-width: 600px) {
+  .auth-form {
+    padding: 24px 22px;
+  }
+}
+.auth-form .field {
+  margin-bottom: 18px;
+}
+.input-with-icon {
+  height: 44px;
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: #fff;
+  transition:
+    border-color var(--motion-fast) ease,
+    box-shadow var(--motion-fast) ease;
+}
+.input-with-icon > svg {
+  margin-left: 13px;
+  color: #888b91;
+  flex: 0 0 auto;
+}
+.input-with-icon input {
+  height: 42px;
+  border: 0;
+  background: transparent;
+}
+.input-with-icon > button {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: none;
+  color: #777a80;
+  cursor: pointer;
+  margin-right: 4px;
+  border-radius: var(--radius-sm);
+}
+.remember-check {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  margin: 5px 0 22px;
+  color: #666970;
+  font-size: 12px;
+}
+.remember-check button {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: #100d08;
+  cursor: pointer;
+}
+.remember-check button::before {
+  content: "";
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  border: 1px solid #c8c8c4;
+  border-radius: var(--radius-sm);
+  background: #fff;
+}
+.remember-check button.checked {
+  color: #100d08;
+}
+.remember-check button.checked::before {
+  border-color: var(--gold);
+  background: var(--accent);
+}
+.remember-check button > svg {
+  position: relative;
+  z-index: 1;
+}
+.auth-submit {
+  width: 100%;
+  margin-top: 4px;
+}
+.auth-notice {
+  text-align: center;
+  margin: 17px 0 0;
+  color: var(--muted-2);
+  font-size: 12px;
+}

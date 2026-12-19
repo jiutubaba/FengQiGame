@@ -1,10 +1,10 @@
 # 系统架构
 
-更新时间：2026-09-03
+更新时间：2026-12-20
 
 ## 组件边界
 
-- Web：React 19、React Router 7、Vite 8；所有后台数据通过同源 `/api` 访问。
+- Web：React 19、React Router 8、Vite 8；所有后台数据通过同源 `/api` 访问。
 - API：Express 5；负责认证、授权、输入校验、业务事务、审计和静态前端托管。
 - 数据库：PostgreSQL；迁移文件按名称顺序执行，`schema_migrations` 记录已应用版本。
 - 文件：元数据在 PostgreSQL，文件内容在 `uploads/` 或生产卷；数据库备份不自动包含上传卷。
@@ -38,7 +38,14 @@
 - 项目列表由 `AppShell` 统一持有数据、加载和错误状态，并合并同一壳层的并发列表请求；返回项目中心仍重新读取。工作台业务面板按地图与功能重新挂载，地图详情和可切换的列表请求只允许最新请求更新界面。
 - 数据分类导航由工作台壳层渲染，指标页不静态导入分析面板；配置页按需加载 `PreloadWorkspace.jsx`，基础配置不加载 CodeMirror 编辑器。
 - 项目后台 API 组合入口：`server/routes/maps.js`；具体路由按项目生命周期、玩家、反馈问卷、排行榜、风控、礼包与群抽、运营资源、文件和 API Key 拆分在 `server/routes/maps/`，组合入口保持原有注册顺序和 `/api/maps` 对外挂载点。
-- 游戏客户端协议：`server/routes/game.js`；认证授权：`server/middleware/auth.js`。
+- 游戏客户端协议由 `server/routes/game.js` 统一认证，再按原顺序装配 `server/routes/game/` 的存档、上报、排行榜和运营接口；认证授权：`server/middleware/auth.js`。
 - 迁移：`server/db/migrations/`；启动装配：`server/app.js`、`server/index.js`。
 
 具体路由、权限、迁移和环境变量清单见 `.ai/generated/code-facts.md`，不要在本文件复制易漂移的枚举。
+
+## 职责和资源
+
+- 仅公开构建资源走 `/assets`，优先读取当前构建，在线升级保留前一版公开分包。带哈希的资源缓存一年，HTML 每次重新验证。带会话 Cookie 的资源请求不查库。私有下载仍由地图文件路由鉴权。首页、公开问卷、群抽不主动查询后台身份。
+- 项目中心请求授权概览，其他页面只加载导航。项目卡片、直接入口和项目切换复用 `src/utils/workspace.js`。玩家、日志、文件、密钥与群抽独立加载。样式入口为 `src/styles.css`，业务规则位于 `src/styles/`。
+- 管理员系统设置的容量走势来自每日采样。近 15 分钟查询总数、失败数、耗时和慢查询次数只记录进程内统计，阈值 250 ms，不保存语句、参数和玩家标识。进程重启后重新累计。
+- 历史聚合、并发迁移和切流见 [ADR-0007](decisions/0007-在线指标索引与发布切流.md)。

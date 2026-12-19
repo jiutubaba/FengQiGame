@@ -1,3 +1,4 @@
+import ProjectMark from "./ProjectMark";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Link,
@@ -32,9 +33,11 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { useConfirm } from "./ui";
 import { api } from "../api/client";
 import { ANALYTICS_FEATURES } from "../../shared/analytics.js";
 import { useAuth } from "../auth/AuthContext";
+import { mapLandingPath } from "../utils/workspace";
 import { projectPlatform } from "../utils/projects";
 
 const workspaceNavigation = [
@@ -134,6 +137,51 @@ function SideLink({ to, icon: Icon, label, end = false, onClick }) {
 
 export default function AppShell() {
   const { mapId } = useParams();
+  const confirmAction = useConfirm();
+  const [dirty, setDirty] = useState(false);
+  const canLeave = async () =>
+    !dirty ||
+    (await confirmAction({
+      title: "放弃未保存修改",
+      description: "还有项目配置未保存，离开后这些修改将丢失。",
+      confirmLabel: "放弃修改并离开",
+    }));
+  const guardLink = (event) => {
+    if (
+      !dirty ||
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      event.altKey
+    )
+      return;
+    const link = event.target.closest("a[href]");
+    if (
+      !link ||
+      link.target ||
+      link.download ||
+      link.origin !== window.location.origin ||
+      link.pathname === location.pathname
+    )
+      return;
+    event.preventDefault();
+    event.stopPropagation();
+    const path = link.pathname + link.search + link.hash;
+    canLeave().then((ok) => {
+      if (ok) navigate(path);
+    });
+  };
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
   const location = useLocation();
   const navigate = useNavigate();
   const { user, isAdmin, logout } = useAuth();
@@ -148,32 +196,64 @@ export default function AppShell() {
   const profileMenuRef = useRef(null);
   const profileTriggerRef = useRef(null);
 
+  const [mapsUpdatedAt, setMapsUpdatedAt] = useState(null);
+  const directory = /^\/maps\/?$/.test(location.pathname);
   const refreshMaps = useCallback(() => {
-    if (mapsRequestRef.current) return mapsRequestRef.current;
+    const url = directory ? "/api/maps" : "/api/maps?view=navigation";
+    if (mapsRequestRef.current?.url === url)
+      return mapsRequestRef.current.promise;
+    const request = { url };
+    mapsRequestRef.current = request;
     setMapsLoading(true);
     setMapsError("");
-    mapsRequestRef.current = api("/api/maps")
+    request.promise = api(url)
       .then((items) => {
-        setMaps(items);
+        if (mapsRequestRef.current === request) {
+          setMaps(items);
+          setMapsUpdatedAt(directory ? new Date() : null);
+        }
         return items;
       })
       .catch((error) => {
-        setMapsError(error.message);
+        if (mapsRequestRef.current === request) setMapsError(error.message);
         return null;
       })
       .finally(() => {
-        mapsRequestRef.current = null;
-        setMapsLoading(false);
+        if (mapsRequestRef.current === request) {
+          mapsRequestRef.current = null;
+          setMapsLoading(false);
+        }
       });
-    return mapsRequestRef.current;
-  }, []);
+    return request.promise;
+  }, [directory]);
   useEffect(() => {
     refreshMaps();
   }, [refreshMaps]);
   useEffect(() => {
-    api("/api/system/health")
-      .then(() => setHealthy(true))
-      .catch(() => setHealthy(false));
+    let stopped = false,
+      timer,
+      pending = false;
+    const check = async () => {
+      clearTimeout(timer);
+      if (document.hidden || pending || stopped) return;
+      pending = true;
+      try {
+        await api("/api/system/health", { signal: AbortSignal.timeout(8000) });
+        if (!stopped) setHealthy(true);
+      } catch {
+        if (!stopped) setHealthy(false);
+      } finally {
+        pending = false;
+        if (!stopped && !document.hidden) timer = setTimeout(check, 60000);
+      }
+    };
+    check();
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
   }, []);
 
   const selectedMap = useMemo(
@@ -205,6 +285,28 @@ export default function AppShell() {
     setProfileOpen(false);
     window.scrollTo({ top: 0, left: 0, behavior: "instant" });
   }, [location.pathname]);
+  useEffect(() => {
+    const align = () => {
+      const current = document.querySelector(
+        '.mobile-workspace-nav a[aria-current="page"]',
+      );
+      const nav = current?.closest("nav");
+      if (!nav || !nav.clientWidth) return;
+      const title =
+        nav.querySelector(".mobile-workspace-label")?.offsetWidth || 0;
+      const center = (nav.clientWidth + title - current.offsetWidth) / 2;
+      nav.scrollLeft +=
+        current.getBoundingClientRect().left -
+        nav.getBoundingClientRect().left -
+        center;
+    };
+    const frame = requestAnimationFrame(align);
+    window.addEventListener("resize", align);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("resize", align);
+    };
+  }, [selectedMap?.id, currentWorkspaceItem?.id]);
   useEffect(() => {
     const viewport = window.matchMedia("(max-width: 900px)");
     const closeDesktopDrawer = () => {
@@ -275,6 +377,7 @@ export default function AppShell() {
   }, [profileOpen]);
 
   const signOut = async () => {
+    if (!(await canLeave())) return;
     await logout();
     navigate("/login", { replace: true });
   };
@@ -318,7 +421,7 @@ export default function AppShell() {
   }, [currentWorkspaceItem?.label, pageTitle, selectedMap]);
 
   return (
-    <div className="app-frame">
+    <div className="app-frame" onClickCapture={guardLink}>
       <aside
         id="workspace-sidebar"
         ref={sidebarRef}
@@ -356,12 +459,7 @@ export default function AppShell() {
           {inWorkspace && selectedMap && (
             <>
               <div className="map-context">
-                <img
-                  src={
-                    selectedMap.coverPath || "/assets/fengqi-mark.svg?v=attio"
-                  }
-                  alt=""
-                />
+                <ProjectMark platform={selectedMap.platform} />
                 <div>
                   <strong>{selectedMap.name}</strong>
                   <span>
@@ -369,6 +467,34 @@ export default function AppShell() {
                     {selectedMap.id}
                   </span>
                 </div>
+                {maps.length > 1 && (
+                  <>
+                    <ChevronDown size={15} aria-hidden="true" />
+                    <select
+                      aria-label="切换项目"
+                      value={selectedMap.id}
+                      onChange={async (event) => {
+                        const target = maps.find(
+                          (item) => item.id === Number(event.target.value),
+                        );
+                        if (target && (await canLeave()))
+                          navigate(
+                            mapLandingPath(
+                              target,
+                              isAdmin,
+                              currentWorkspaceItem?.id,
+                            ),
+                          );
+                      }}
+                    >
+                      {maps.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.name}
+                        </option>
+                      ))}
+                    </select>
+                  </>
+                )}
               </div>
               {visibleWorkspaceGroups.map((group) => (
                 <div className="workspace-nav-group" key={group.id}>
@@ -433,7 +559,7 @@ export default function AppShell() {
               <small>数据库与 API 健康检查</small>
             </div>
           </div>
-          <span className="build-number">湖北风起文化有限公司 · 1.0.0</span>
+          <span className="build-number">湖北风起文化有限公司</span>
         </div>
       </aside>
 
@@ -522,7 +648,8 @@ export default function AppShell() {
                 >
                   <button
                     role="menuitem"
-                    onClick={() => {
+                    onClick={async () => {
+                      if (!(await canLeave())) return;
                       navigate("/profile");
                       setProfileOpen(false);
                     }}
@@ -560,6 +687,14 @@ export default function AppShell() {
           </nav>
         )}
         <main className="page-content">
+          {mapsError && !directory && (
+            <div className="directory-retry" role="alert">
+              项目导航读取失败{" "}
+              <button type="button" onClick={refreshMaps}>
+                重新加载
+              </button>
+            </div>
+          )}
           <Outlet
             context={{
               maps,
@@ -567,7 +702,8 @@ export default function AppShell() {
               mapsError,
               selectedMap,
               refreshMaps,
-              syncMaps: setMaps,
+              mapsUpdatedAt,
+              setDirty,
             }}
           />
         </main>

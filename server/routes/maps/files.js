@@ -11,6 +11,7 @@ import { HttpError, notFound } from "../../lib/errors.js";
 import { normalizeRelativePath, sanitizeFileName } from "../../lib/security.js";
 import { PERMISSIONS, requireMapPermission } from "../../middleware/auth.js";
 import { validate } from "../../middleware/validation.js";
+import { cleanupDeletedFiles } from "../../services/file-cleanup.js";
 import { idSchema } from "./shared.js";
 
 const forbiddenUploadExtensions = new Set([
@@ -278,26 +279,27 @@ export function registerFileRoutes(router) {
             },
             client,
           );
-          return affected;
+          const names = affected.rows
+            .map((item) => item.storage_name)
+            .filter(Boolean);
+          if (names.length)
+            await client.query(
+              `INSERT INTO pending_file_deletions(map_id,storage_name)
+             SELECT $1,unnest($2::text[]) ON CONFLICT DO NOTHING`,
+              [mapId, names],
+            );
+          return names;
         },
         { mapId },
       );
       try {
-        await Promise.all(
-          affected.rows
-            .filter((item) => item.storage_name)
-            .map((item) =>
-              rm(safeStoragePath(mapId, item.storage_name), { force: true }),
-            ),
-        );
-      } catch (error) {
-        req.log?.error(
-          { err: error, mapId, fileId },
-          "file delete cleanup failed",
-        );
+        if (await cleanupDeletedFiles(mapId, affected))
+          throw new Error("cleanup pending");
+      } catch {
+        req.log?.error({ mapId, fileId }, "file delete cleanup failed");
         throw new HttpError(
           500,
-          "文件记录已删除，但服务器磁盘清理失败，请联系管理员检查残留文件",
+          "文件记录已删除，服务器将自动重试磁盘清理。",
           "FILE_DELETE_CLEANUP_FAILED",
         );
       }

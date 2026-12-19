@@ -169,6 +169,18 @@ export function registerRiskRoutes(router) {
         params.push(status);
         where += ` AND r.status=$${params.length}`;
       }
+      const severity = z
+        .enum(["low", "medium", "high", "critical"])
+        .optional()
+        .parse(req.query.severity);
+      if (severity) {
+        params.push(severity);
+        where += ` AND r.severity=$${params.length}`;
+      }
+      const priority =
+        status === "open"
+          ? "CASE r.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,"
+          : "";
       const count = await query(
         `SELECT COUNT(*)::int AS count FROM risk_events r WHERE ${where}`,
         params,
@@ -186,7 +198,7 @@ export function registerRiskRoutes(router) {
         `SELECT r.*,p.item_ban,p.data_ban,p.rank_ban
            FROM risk_events r
            LEFT JOIN players p ON p.map_id=r.map_id AND p.uid=r.player_uid
-          WHERE ${where} ORDER BY r.occurred_at DESC,r.id DESC
+          WHERE ${where} ORDER BY ${priority}r.occurred_at DESC,r.id DESC
           LIMIT $${params.length - 1} OFFSET $${params.length}`,
         params,
       );

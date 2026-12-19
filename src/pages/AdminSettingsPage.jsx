@@ -1,3 +1,4 @@
+import DatabaseStatus from "../components/DatabaseStatus";
 import { useCallback, useEffect, useState } from "react";
 import { Activity, Database, Save, ShieldCheck, Users } from "lucide-react";
 import { api } from "../api/client";
@@ -120,6 +121,7 @@ export default function AdminSettingsPage() {
               </article>
             ))}
           </div>
+          <DatabaseStatus initial={status?.storage} />
           <section className="profile-form-panel">
             <div className="subsection-head">
               <div>

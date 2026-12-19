@@ -16,3 +16,5 @@
 | `server/tests/**`、测试配置                                                                                  | `quality.md`、`security.md`                       | 正式库门禁、测试隔离、行为覆盖              |
 
 所有任务默认还要阅读 `architecture.md`、`code_style.md`、`security.md` 和 `quality.md`。`server/routes/maps.js` 与 `src/pages/MapWorkspace.jsx` 分别是服务端地图路由和前端地图工作台的组合入口；修改 `server/routes/maps/**` 或 `src/pages/map-workspace/**` 的局部功能时，仍需读取该功能对应的系统文档。
+
+游戏路由 `server/routes/game/` 沿用 `server/routes/game.js` 的协议与授权要求。新增 `server/services/map-directory.js`、`server/services/file-cleanup.js` 和 `server/db/telemetry.js` 分别按地图、文件、数据库规则核对。公司页面与通用标识见 [前端资源](../docs/前端资源.md)。

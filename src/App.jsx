@@ -67,7 +67,11 @@ function Protected({ children }) {
   return user ? (
     children
   ) : (
-    <Navigate to="/login" replace state={{ from: location.pathname }} />
+    <Navigate
+      to="/login"
+      replace
+      state={{ from: location.pathname + location.search + location.hash }}
+    />
   );
 }
 
@@ -102,7 +106,11 @@ export default function App() {
           />
           <Route
             path="/maps/:mapId"
-            element={<Navigate to="metrics" replace />}
+            element={
+              <PageBoundary>
+                <MapWorkspace />
+              </PageBoundary>
+            }
           />
           <Route
             path="/maps/:mapId/:section"

@@ -1,5 +1,6 @@
 import pg from "pg";
 import { config } from "../config.js";
+import { timedQuery } from "./telemetry.js";
 
 const { Pool } = pg;
 
@@ -18,7 +19,7 @@ pool.on("error", (error) => {
 });
 
 export function query(text, params) {
-  return pool.query(text, params);
+  return timedQuery(pool, text, params);
 }
 
 export async function transaction(callback, { mapId = null } = {}) {
@@ -31,7 +32,9 @@ export async function transaction(callback, { mapId = null } = {}) {
         mapId,
       ]);
     }
-    const result = await callback(client);
+    const result = await callback({
+      query: (sql, params) => timedQuery(client, sql, params),
+    });
     await client.query("COMMIT");
     return result;
   } catch (error) {

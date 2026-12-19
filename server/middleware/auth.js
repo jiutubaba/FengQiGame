@@ -87,9 +87,17 @@ export async function loadApiKey(req, _res, next) {
       new HttpError(401, "缺少 FQ 地图 API Key", "FQ_MISSING_API_KEY"),
     );
   const result = await query(
-    `UPDATE api_keys SET last_used_at=NOW()
-      WHERE token_hash=$1 AND status='active'
-      RETURNING id, map_id, name, permissions`,
+    `WITH verified AS MATERIALIZED (
+       SELECT id, map_id, name, permissions, last_used_at FROM api_keys
+        WHERE token_hash=$1 AND status='active'
+     ), touched AS (
+       UPDATE api_keys k SET last_used_at=NOW()
+         FROM verified v
+        WHERE k.id=v.id AND k.status='active'
+          AND (v.last_used_at IS NULL OR v.last_used_at<date_trunc('minute',NOW()))
+          AND (k.last_used_at IS NULL OR k.last_used_at<date_trunc('minute',NOW()))
+     )
+     SELECT id, map_id, name, permissions FROM verified`,
     [hashToken(token)],
   );
   if (!result.rows[0])

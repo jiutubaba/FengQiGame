@@ -50,6 +50,7 @@ const SORT_OPTIONS = [
 
 export default function FeedbackPanel({ mapId, can }) {
   const [searchParams, setSearchParams] = useSearchParams();
+  const unread = searchParams.get("unread") === "1";
   const page = Math.max(1, Number.parseInt(searchParams.get("page"), 10) || 1);
   const query = (searchParams.get("q") || "").trim();
   const starred = optionValue(
@@ -92,6 +93,7 @@ export default function FeedbackPanel({ mapId, can }) {
       sort,
     });
     if (query) params.set("q", query);
+    if (unread) params.set("unread", "1");
     try {
       const result = await api(`/api/maps/${mapId}/feedback?${params}`);
       if (currentRequest !== requestId.current) return;
@@ -117,7 +119,17 @@ export default function FeedbackPanel({ mapId, can }) {
     } finally {
       if (currentRequest === requestId.current) setLoading(false);
     }
-  }, [contact, mapId, page, query, score, setSearchParams, sort, starred]);
+  }, [
+    unread,
+    contact,
+    mapId,
+    page,
+    query,
+    score,
+    setSearchParams,
+    sort,
+    starred,
+  ]);
 
   useEffect(() => {
     load();
@@ -130,7 +142,7 @@ export default function FeedbackPanel({ mapId, can }) {
   }, [query]);
   useEffect(() => {
     setSelected([]);
-  }, [contact, mapId, page, query, score, sort, starred]);
+  }, [unread, contact, mapId, page, query, score, sort, starred]);
 
   const publicUrl = useMemo(
     () =>
@@ -178,6 +190,29 @@ export default function FeedbackPanel({ mapId, can }) {
     if (nextPage > 1) next.set("page", String(nextPage));
     else next.delete("page");
     setSearchParams(next);
+  };
+
+  const markingRead = useRef(false);
+  const markRead = async (responseIds) => {
+    if (markingRead.current || mutating || loading || !responseIds.length)
+      return;
+    markingRead.current = true;
+    setMutating("read");
+    setError("");
+    try {
+      await api("/api/maps/" + mapId + "/feedback/read", {
+        method: "POST",
+        body: { responseIds },
+      });
+      toast("已标记为已读，仅对当前账号生效");
+      setSelected([]);
+      await load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      markingRead.current = false;
+      setMutating("");
+    }
   };
 
   const applyBatch = async (action, responseIds = selected) => {
@@ -235,7 +270,11 @@ export default function FeedbackPanel({ mapId, can }) {
     responses.length > 0 &&
     responses.every((item) => selected.includes(item.id));
   const hasFilters =
-    Boolean(query) || starred !== "all" || contact !== "all" || score !== "all";
+    unread ||
+    Boolean(query) ||
+    starred !== "all" ||
+    contact !== "all" ||
+    score !== "all";
   const viewChanged = hasFilters || sort !== "created_desc";
   const sortLabel = SORT_OPTIONS.find(([value]) => value === sort)?.[1];
 
@@ -317,6 +356,32 @@ export default function FeedbackPanel({ mapId, can }) {
         <header className="feedback-responses-head">
           <div>
             <h3>玩家反馈</h3>
+          </div>
+          <div className="feedback-read-actions">
+            <Button
+              size="sm"
+              disabled={!!mutating}
+              aria-pressed={unread}
+              onClick={() => updateView({ unread: unread ? "" : "1" })}
+            >
+              {unread ? "显示全部" : "只看未读"} ·{" "}
+              {formatNumber(data.unreadCount)}
+            </Button>
+            <Button
+              size="sm"
+              disabled={
+                loading || !!mutating || !responses.some((item) => !item.isRead)
+              }
+              onClick={() =>
+                markRead(
+                  responses
+                    .filter((item) => !item.isRead)
+                    .map((item) => item.id),
+                )
+              }
+            >
+              {mutating === "read" ? "标记中…" : "本页标为已读"}
+            </Button>
           </div>
           <div className="feedback-responses-head-meta">
             <span>
@@ -515,6 +580,16 @@ export default function FeedbackPanel({ mapId, can }) {
                       ))}
                     </div>
                   </div>
+                  {!response.isRead && (
+                    <button
+                      type="button"
+                      className="feedback-read-one"
+                      disabled={!!mutating}
+                      onClick={() => markRead([response.id])}
+                    >
+                      未读 · 标为已读
+                    </button>
+                  )}
                   <dl className="feedback-response-contact">
                     <ContactItem
                       label="QQ"

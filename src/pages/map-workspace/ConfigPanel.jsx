@@ -6,9 +6,10 @@ import {
   useMemo,
   useState,
 } from "react";
-import { useNavigate } from "react-router";
+import { useNavigate, useOutletContext, useSearchParams } from "react-router";
 import {
   Download,
+  Search,
   Braces,
   ChevronRight,
   Code2,
@@ -63,13 +64,22 @@ export default function ConfigPanel({
   refreshMap,
   refreshMaps,
 }) {
-  const [active, setActive] = useState("basic");
+  const { setDirty } = useOutletContext();
+  const [params, setParams] = useSearchParams();
+  const [active, setActive] = useState(
+    () =>
+      configSections.find(([key]) => key === params.get("tab"))?.[0] || "basic",
+  );
+  const [sectionSearch, setSectionSearch] = useState("");
+  const visibleSections = configSections.filter(([key, label]) =>
+    (label + key).toLowerCase().includes(sectionSearch.toLowerCase().trim()),
+  );
+
   const [featuresChanged, setFeaturesChanged] = useState(false);
   const [config, setConfig] = useState(null);
   const [mapForm, setMapForm] = useState({
     name: map.name,
     description: map.description || "",
-    coverPath: map.coverPath || "",
     platform: map.platform,
   });
   const [editor, setEditor] = useState("");
@@ -120,7 +130,6 @@ export default function ConfigPanel({
   const mapChanged =
     mapForm.name !== map.name ||
     mapForm.description !== (map.description || "") ||
-    mapForm.coverPath !== (map.coverPath || "") ||
     mapForm.platform !== map.platform;
   const savedEditor = useMemo(
     () =>
@@ -139,6 +148,7 @@ export default function ConfigPanel({
   );
   const sectionChanged =
     active !== "basic" &&
+    active !== "features" &&
     Boolean(config) &&
     (active === "preloadCode"
       ? JSON.stringify(preloadWorkspace) !== savedPreloadSource
@@ -150,8 +160,59 @@ export default function ConfigPanel({
   const preloadCodeOverLimit =
     active === "preloadCode" && preloadCodeBytes > PRELOAD_CODE_LIMIT_BYTES;
 
+  const dirty =
+    active === "basic"
+      ? mapChanged
+      : active === "features"
+        ? featuresChanged
+        : sectionChanged;
+  useEffect(() => {
+    setDirty(dirty);
+    return () => setDirty(false);
+  }, [dirty, setDirty]);
+  const fieldsChanged = [
+    ["name", "项目名称"],
+    ["description", "项目说明"],
+    ["platform", "所属平台"],
+  ]
+    .filter(([name]) => mapForm[name] !== (map[name] || ""))
+    .map(([, label]) => label);
+  const sectionSummary = useMemo(() => {
+    if (!sectionChanged || active === "features") return "";
+    if (active === "preloadCode")
+      return (
+        "预加载工作区 · 源码 " +
+        preloadCodeBytes.toLocaleString("zh-CN") +
+        " 字节"
+      );
+    try {
+      const next = JSON.parse(editor);
+      if (!Array.isArray(next)) return "请使用 JSON 数组";
+      const saved = config[active] || [];
+      const changed = next.filter(
+        (item, index) =>
+          index < saved.length &&
+          JSON.stringify(item) !== JSON.stringify(saved[index]),
+      ).length;
+      const delta = next.length - saved.length;
+      return (
+        [
+          changed ? "修改 " + changed + " 项" : "",
+          delta > 0
+            ? "新增 " + delta + " 项"
+            : delta < 0
+              ? "减少 " + -delta + " 项"
+              : "",
+        ]
+          .filter(Boolean)
+          .join(" · ") || "仅格式变化"
+      );
+    } catch {
+      return "JSON 语法有误";
+    }
+  }, [active, config, editor, preloadCodeBytes, sectionChanged]);
   const selectSection = async (nextSection) => {
-    if (nextSection === active) return;
+    if (nextSection === active || mapSaving || sectionSaving) return;
     if (
       (active === "basic"
         ? mapChanged
@@ -170,7 +231,6 @@ export default function ConfigPanel({
       setMapForm({
         name: map.name,
         description: map.description || "",
-        coverPath: map.coverPath || "",
         platform: map.platform,
       });
     } else if (active === "preloadCode") {
@@ -182,6 +242,10 @@ export default function ConfigPanel({
     setSectionSaveError("");
     setSectionSaveConflict(false);
     setActive(nextSection);
+    setSectionSearch("");
+    setParams(nextSection === "basic" ? {} : { tab: nextSection }, {
+      replace: true,
+    });
   };
 
   const saveMap = async () => {
@@ -190,7 +254,7 @@ export default function ConfigPanel({
     try {
       await api(`/api/maps/${mapId}`, {
         method: "PATCH",
-        body: { ...mapForm, coverPath: mapForm.coverPath || null },
+        body: mapForm,
       });
       await refreshMap();
       toast("项目基础信息已保存");
@@ -301,9 +365,29 @@ export default function ConfigPanel({
   return (
     <div className="config-layout">
       <nav className="config-sidebar" aria-label="项目配置分类">
-        {configSections.map(([key, label, Icon, group]) => (
+        <div className="config-search">
+          <Search size={15} aria-hidden="true" />
+          <input
+            type="search"
+            aria-label="搜索配置板块"
+            value={sectionSearch}
+            onChange={(event) => setSectionSearch(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") setSectionSearch("");
+              if (event.key === "Enter" && visibleSections.length === 1)
+                selectSection(visibleSections[0][0]);
+            }}
+            placeholder="搜索配置板块"
+          />
+        </div>
+        {!visibleSections.length && (
+          <p className="config-search-empty">未找到对应板块</p>
+        )}
+        {visibleSections.map(([key, label, Icon, group]) => (
           <div className="config-nav-item" key={key}>
-            {group && <span className="nav-label">{group}</span>}
+            {!sectionSearch && group && (
+              <span className="nav-label">{group}</span>
+            )}
             <button
               type="button"
               className={active === key ? "active" : ""}
@@ -312,6 +396,9 @@ export default function ConfigPanel({
             >
               <Icon size={16} />
               <span>{label}</span>
+              {active === key && dirty && (
+                <i className="edit-dot" title="尚未保存" />
+              )}
               {active === key && <ChevronRight size={13} />}
             </button>
           </div>
@@ -351,7 +438,9 @@ export default function ConfigPanel({
             {mapChanged && (
               <InlineAlert
                 title="有未保存修改"
-                description="切换配置板块前，请先保存或明确放弃当前修改。"
+                description={
+                  "已修改" + fieldsChanged.join("、") + "。请保存后再离开。"
+                }
               />
             )}
             {configError && (
@@ -395,17 +484,6 @@ export default function ConfigPanel({
                     setMapForm({ ...mapForm, name: event.target.value })
                   }
                   readOnly={!editable}
-                />
-              </Field>
-              <Field label="封面路径" className="config-full-width">
-                <input
-                  className="input"
-                  value={mapForm.coverPath}
-                  onChange={(event) =>
-                    setMapForm({ ...mapForm, coverPath: event.target.value })
-                  }
-                  readOnly={!editable}
-                  placeholder="例如 /api/maps/.../files/.../download?inline=1"
                 />
               </Field>
               <Field label="项目说明" className="config-full-width">
@@ -522,6 +600,11 @@ export default function ConfigPanel({
                 </Button>
               )}
             </div>
+            {sectionSummary && (
+              <div className="edit-summary" role="status">
+                未保存 · {sectionSummary}
+              </div>
+            )}
             {configError ? (
               <ErrorState description={configError} onRetry={load} />
             ) : (
