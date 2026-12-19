@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import {
   ArrowDown,
+  Copy,
   ArrowUp,
   Edit3,
   Mail,
@@ -63,6 +64,7 @@ export default function PlayersPanel({ mapId, can }) {
   const [sortDirection, setSortDirection] = useState(() =>
     viewParams.get("direction") === "asc" ? "asc" : "desc",
   );
+  const [details, setDetails] = useState(null);
   const [selected, setSelected] = useState([]),
     [editing, setEditing] = useState(null),
     [mailOpen, setMailOpen] = useState(false);
@@ -127,6 +129,7 @@ export default function PlayersPanel({ mapId, can }) {
     playerRequestId.current += 1;
     messageRequestId.current += 1;
     setPlayers([]);
+    setDetails(null);
     setMessages([]);
     setLoadError("");
     setMessageLoadError("");
@@ -235,6 +238,7 @@ export default function PlayersPanel({ mapId, can }) {
       });
       setMailOpen(false);
       setMail({ subject: "", content: "" });
+      setSelected([]);
       toast("消息已进入游戏客户端待领取队列");
       loadMessages();
     } catch (error) {
@@ -367,12 +371,34 @@ export default function PlayersPanel({ mapId, can }) {
           onRetry={loadPlayers}
         />
       ) : players.length ? (
-        <div className="table-shell">
+        <div
+          className={
+            "table-shell player-directory compact-rows" +
+            (manageable ? "" : " view-only")
+          }
+        >
+          {manageable && selected.length > 0 && (
+            <div className="selection-bar">
+              <span>
+                已选 <b>{selected.length}</b> 位玩家
+              </span>
+              <button type="button" onClick={() => setSelected([])}>
+                取消选择
+              </button>
+            </div>
+          )}
           <table className="data-table">
             <thead>
               <tr>
                 <th className="check-cell">
                   <input
+                    disabled={!manageable}
+                    ref={(node) => {
+                      if (node)
+                        node.indeterminate =
+                          selected.length > 0 &&
+                          selected.length < players.length;
+                    }}
                     type="checkbox"
                     aria-label="选择本页全部玩家"
                     checked={
@@ -447,6 +473,7 @@ export default function PlayersPanel({ mapId, can }) {
                   <td className="check-cell">
                     <input
                       type="checkbox"
+                      disabled={!manageable}
                       aria-label={`选择玩家 ${player.name}（${player.uid}）`}
                       checked={selected.includes(player.id)}
                       onChange={() =>
@@ -459,15 +486,23 @@ export default function PlayersPanel({ mapId, can }) {
                     />
                   </td>
                   <td>
-                    <div className="player-name">
-                      <span>{player.name[0]}</span>
+                    <button
+                      className="player-name player-inspect"
+                      type="button"
+                      aria-label={"查看玩家 " + player.name + " 详情"}
+                      onClick={() => setDetails(player)}
+                    >
+                      <span>{Array.from(player.name)[0]}</span>
                       <strong>{player.name}</strong>
-                    </div>
+                    </button>
                   </td>
                   <td>
                     <code>{player.uid}</code>
                   </td>
-                  <td>{formatNumber(player.level)}</td>
+                  <td>
+                    <span className="mobile-cell-label">等级 </span>
+                    {formatNumber(player.level)}
+                  </td>
                   <td>
                     <div className="badge-row">
                       {player.itemBan && <Badge tone="warning">物品封禁</Badge>}
@@ -479,6 +514,7 @@ export default function PlayersPanel({ mapId, can }) {
                     </div>
                   </td>
                   <td className="muted-cell">
+                    <span className="mobile-cell-label">最后活跃 </span>
                     {formatDate(player.lastActiveAt)}
                   </td>
                   <td className="align-right">
@@ -581,6 +617,76 @@ export default function PlayersPanel({ mapId, can }) {
           </div>
         </section>
       )}
+      <Modal
+        open={!!details}
+        title={details?.name || "玩家详情"}
+        eyebrow="玩家详情"
+        onClose={() => setDetails(null)}
+        footer={
+          <>
+            <Button onClick={() => setDetails(null)}>关闭</Button>
+            {manageable && (
+              <Button
+                icon={Edit3}
+                variant="primary"
+                onClick={() => {
+                  setEditing({ ...details });
+                  setDetails(null);
+                }}
+              >
+                编辑资料
+              </Button>
+            )}
+          </>
+        }
+      >
+        {details && (
+          <>
+            <div className="player-uid">
+              <code>{details.uid}</code>
+              <Button
+                size="sm"
+                icon={Copy}
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(details.uid);
+                    toast("UID 已复制");
+                  } catch {
+                    toast("浏览器未允许复制，请选中 UID 后手动复制", "danger");
+                  }
+                }}
+              >
+                复制 UID
+              </Button>
+            </div>
+            <dl className="player-facts">
+              {[
+                ["等级", formatNumber(details.level)],
+                ["最后活跃", formatDate(details.lastActiveAt)],
+                ["首次记录", formatDate(details.createdAt)],
+                ["UID 状态", details.uidLocked ? "已锁定" : "未锁定"],
+              ].map(([label, value]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
+            <div className="badge-row">
+              {[
+                ["itemBan", "物品"],
+                ["dataBan", "存档"],
+                ["rankBan", "榜单"],
+              ].map(([key, label]) => (
+                <Badge key={key} tone={details[key] ? "warning" : "positive"}>
+                  {label}
+                  {details[key] ? "封禁" : "正常"}
+                </Badge>
+              ))}
+            </div>
+          </>
+        )}
+      </Modal>
       <Modal
         open={Boolean(editing)}
         onClose={() => {
@@ -719,6 +825,13 @@ export default function PlayersPanel({ mapId, can }) {
           </>
         }
       >
+        <p className="recipient-summary">
+          收件人 ·{" "}
+          {players
+            .filter((player) => selected.includes(player.id))
+            .map((player) => player.name)
+            .join("、")}
+        </p>
         {mailError && (
           <InlineAlert
             tone="danger"

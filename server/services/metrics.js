@@ -11,7 +11,7 @@ export async function recordMetricSessionEvent({
   now = new Date(),
 }) {
   const occurredAt = new Date(now);
-  const uniqueUids = [...new Set(uids)];
+  const uniqueUids = [...new Set(uids)].sort();
   return transaction(
     async (client) => {
       let session;
@@ -35,6 +35,7 @@ export async function recordMetricSessionEvent({
             SET last_heartbeat_at=GREATEST(last_heartbeat_at,$3),
                 updated_at=NOW()
           WHERE map_id=$1 AND session_id=$2 AND ended_at IS NULL
+            AND last_heartbeat_at<$3
           RETURNING session_id,started_at,last_heartbeat_at,ended_at`,
           [mapId, sessionId, occurredAt],
         );
@@ -42,10 +43,10 @@ export async function recordMetricSessionEvent({
           session = await client.query(
             `SELECT session_id,started_at,last_heartbeat_at,ended_at
              FROM fq_metric_sessions
-            WHERE map_id=$1 AND session_id=$2`,
+            WHERE map_id=$1 AND session_id=$2 FOR UPDATE`,
             [mapId, sessionId],
           );
-          shouldRecordActivity = false;
+          shouldRecordActivity = !session.rows[0]?.ended_at;
         }
       } else if (event === "end") {
         session = await client.query(
@@ -81,7 +82,8 @@ export async function recordMetricSessionEvent({
          DO UPDATE SET last_seen_at=GREATEST(
            fq_metric_session_activity.last_seen_at,
            EXCLUDED.last_seen_at
-         )`,
+         )
+         WHERE fq_metric_session_activity.last_seen_at<EXCLUDED.last_seen_at`,
           [mapId, sessionId, activityAt, uniqueUids],
         );
       }
@@ -159,14 +161,16 @@ export async function getAutomaticMetrics(mapId, now = new Date()) {
         GROUP BY active_date
      ),
      session_players AS (
-       SELECT session_id,player_uid,MIN(active_date) AS joined_date
+       SELECT DISTINCT ON (session_id,player_uid)
+              session_id,player_uid,active_date AS joined_date
          FROM fq_metric_session_activity
         WHERE map_id=$1
-        GROUP BY session_id,player_uid
+        ORDER BY session_id,player_uid,active_date
      ),
      replay_users AS (
        SELECT joined_date,player_uid
          FROM session_players
+        WHERE joined_date BETWEEN (SELECT today-29 FROM params) AND (SELECT today FROM params)
         GROUP BY joined_date,player_uid
        HAVING COUNT(*)>=4
      ),
@@ -176,12 +180,15 @@ export async function getAutomaticMetrics(mapId, now = new Date()) {
         GROUP BY joined_date
      ),
      daily_valid_games AS (
-       SELECT (started_at AT TIME ZONE '${CHINA_TIME_ZONE}')::date AS started_date,
+       SELECT CASE WHEN started_at < ((p.today-29)::timestamp AT TIME ZONE '${CHINA_TIME_ZONE}')
+                   THEN p.today-30
+                   ELSE (started_at AT TIME ZONE '${CHINA_TIME_ZONE}')::date
+              END AS started_date,
               COUNT(*)::bigint AS value
-         FROM fq_metric_sessions
-        WHERE map_id=$1
+         FROM fq_metric_sessions s CROSS JOIN params p
+        WHERE s.map_id=$1
           AND COALESCE(ended_at,last_heartbeat_at)>started_at+INTERVAL '10 minutes'
-        GROUP BY started_date
+        GROUP BY 1
      ),
      opening_totals AS (
        SELECT (SELECT COALESCE(SUM(new_users),0)

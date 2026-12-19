@@ -8,11 +8,13 @@ import {
 } from "react";
 import {
   NavLink,
+  Navigate,
   useNavigate,
   useOutletContext,
   useParams,
 } from "react-router";
 import { ShieldAlert } from "lucide-react";
+import { mapLandingPath } from "../utils/workspace";
 import { api } from "../api/client";
 import { ANALYTICS_FEATURES } from "../../shared/analytics.js";
 import { useAuth } from "../auth/AuthContext";
@@ -34,26 +36,10 @@ const LeaderboardsPanel = lazy(
 const RiskPanel = lazy(() => import("./map-workspace/RiskPanel"));
 const GiftsPanel = lazy(() => import("./map-workspace/GiftsPanel"));
 const FeedbackPanel = lazy(() => import("./map-workspace/FeedbackPanel"));
-const ResourcePanel = lazy(() =>
-  import("./map-workspace/ResourcePanels").then((module) => ({
-    default: module.ResourcePanel,
-  })),
-);
-const LogsPanel = lazy(() =>
-  import("./map-workspace/ResourcePanels").then((module) => ({
-    default: module.LogsPanel,
-  })),
-);
-const FilesPanel = lazy(() =>
-  import("./map-workspace/ResourcePanels").then((module) => ({
-    default: module.FilesPanel,
-  })),
-);
-const ApiKeysPanel = lazy(() =>
-  import("./map-workspace/ResourcePanels").then((module) => ({
-    default: module.ApiKeysPanel,
-  })),
-);
+const ResourcePanel = lazy(() => import("./map-workspace/ResourcePanel"));
+const LogsPanel = lazy(() => import("./map-workspace/LogsPanel"));
+const FilesPanel = lazy(() => import("./map-workspace/FilesPanel"));
+const ApiKeysPanel = lazy(() => import("./map-workspace/ApiKeysPanel"));
 
 const sectionTitles = {
   ...Object.fromEntries(
@@ -138,15 +124,13 @@ export default function MapWorkspace() {
   const allowed = Boolean(
     map && (isAdmin || map.permissions?.includes(title?.[2])),
   );
-  if (!title)
+  if (section && !title)
     return (
       <EmptyState
         title="功能不存在"
         description="该工作区没有这个功能。"
         action={
-          <Button onClick={() => navigate(`/maps/${mapId}/metrics`)}>
-            返回项目数据
-          </Button>
+          <Button onClick={() => navigate(`/maps/${mapId}`)}>打开项目</Button>
         }
       />
     );
@@ -154,6 +138,7 @@ export default function MapWorkspace() {
     return <ErrorState description={loadError} onRetry={loadMap} />;
   if (!map || map.id !== Number(mapId))
     return <div className="loading-state">正在读取项目与权限…</div>;
+  if (!section) return <Navigate replace to={mapLandingPath(map, isAdmin)} />;
   const analysisFeature = ANALYTICS_FEATURES.find(
     ({ key }) => section === `analysis-${key}`,
   );
@@ -175,7 +160,11 @@ export default function MapWorkspace() {
         icon={ShieldAlert}
         title="没有访问权限"
         description="管理员尚未为你的账号开放此功能。"
-        action={<Button onClick={() => navigate("/maps")}>返回项目中心</Button>}
+        action={
+          <Button onClick={() => navigate(mapLandingPath(map, isAdmin))}>
+            进入已授权功能
+          </Button>
+        }
       />
     );
 

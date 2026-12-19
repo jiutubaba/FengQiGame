@@ -11,6 +11,7 @@
     "build": "vite build",
     "start": "node server/index.js",
     "preview": "vite preview",
+    "preview:local": "npm run build && node tools/local-preview.mjs",
     "db:migrate": "node server/scripts/migrate.js",
     "admin:create": "node server/scripts/create-admin.js",
     "test": "vitest run server/tests/unit",
@@ -160,7 +161,7 @@
     {
       "method": "GET",
       "path": "/api/fq/archives/global",
-      "source": "server/routes/game.js",
+      "source": "server/routes/game/archives.js",
       "guards": [
         "api:game.archives.read",
         "loadApiKey"
@@ -169,7 +170,7 @@
     {
       "method": "POST",
       "path": "/api/fq/archives/global/save",
-      "source": "server/routes/game.js",
+      "source": "server/routes/game/archives.js",
       "guards": [
         "api:game.archives.write",
         "loadApiKey"
@@ -178,7 +179,7 @@
     {
       "method": "GET",
       "path": "/api/fq/archives/players/:uid",
-      "source": "server/routes/game.js",
+      "source": "server/routes/game/archives.js",
       "guards": [
         "api:game.archives.read",
         "loadApiKey"
@@ -187,7 +188,7 @@
     {
       "method": "POST",
       "path": "/api/fq/archives/players/:uid/save",
-      "source": "server/routes/game.js",
+      "source": "server/routes/game/archives.js",
       "guards": [
         "api:game.archives.write",
         "loadApiKey"
@@ -196,7 +197,7 @@
     {
       "method": "POST",
       "path": "/api/fq/bootstrap",
-      "source": "server/routes/game.js",
+      "source": "server/routes/game/archives.js",
       "guards": [
         "api:game.archives.read",
         "loadApiKey"
@@ -205,7 +206,7 @@
     {
       "method": "POST",
       "path": "/api/fq/deliveries/query",
-      "source": "server/routes/game.js",
+      "source": "server/routes/game/operations.js",
       "guards": [
         "api:game.gifts.read",
         "loadApiKey"
@@ -214,7 +215,7 @@
     {
       "method": "POST",
       "path": "/api/fq/leaderboards/:leaderboardKey/entries",
-      "source": "server/routes/game.js",
+      "source": "server/routes/game/leaderboards.js",
       "guards": [
         "api:game.leaderboards.write",
         "loadApiKey"
@@ -223,7 +224,7 @@
     {
       "method": "POST",
       "path": "/api/fq/leaderboards/:leaderboardKey/query",
-      "source": "server/routes/game.js",
+      "source": "server/routes/game/leaderboards.js",
       "guards": [
         "api:game.leaderboards.read",
         "loadApiKey"
@@ -232,7 +233,7 @@
     {
       "method": "POST",
       "path": "/api/fq/logs",
-      "source": "server/routes/game.js",
+      "source": "server/routes/game/reports.js",
       "guards": [
         "api:game.logs.write",
         "loadApiKey"
@@ -241,7 +242,7 @@
     {
       "method": "POST",
       "path": "/api/fq/messages/:messageId/ack",
-      "source": "server/routes/game.js",
+      "source": "server/routes/game/operations.js",
       "guards": [
         "api:game.messages.read",
         "loadApiKey"
@@ -250,7 +251,7 @@
     {
       "method": "POST",
       "path": "/api/fq/metrics",
-      "source": "server/routes/game.js",
+      "source": "server/routes/game/reports.js",
       "guards": [
         "api:game.metrics.write",
         "loadApiKey"
@@ -259,7 +260,7 @@
     {
       "method": "POST",
       "path": "/api/fq/metrics/sessions/end",
-      "source": "server/routes/game.js",
+      "source": "server/routes/game/reports.js",
       "guards": [
         "api:game.metrics.write",
         "loadApiKey"
@@ -268,7 +269,7 @@
     {
       "method": "POST",
       "path": "/api/fq/metrics/sessions/heartbeat",
-      "source": "server/routes/game.js",
+      "source": "server/routes/game/reports.js",
       "guards": [
         "api:game.metrics.write",
         "loadApiKey"
@@ -277,7 +278,7 @@
     {
       "method": "POST",
       "path": "/api/fq/metrics/sessions/start",
-      "source": "server/routes/game.js",
+      "source": "server/routes/game/reports.js",
       "guards": [
         "api:game.metrics.write",
         "loadApiKey"
@@ -286,7 +287,7 @@
     {
       "method": "POST",
       "path": "/api/fq/players/upsert",
-      "source": "server/routes/game.js",
+      "source": "server/routes/game/reports.js",
       "guards": [
         "api:game.players.write",
         "loadApiKey"
@@ -295,7 +296,7 @@
     {
       "method": "POST",
       "path": "/api/fq/points/:pointKey/increment",
-      "source": "server/routes/game.js",
+      "source": "server/routes/game/reports.js",
       "guards": [
         "api:game.points.write",
         "loadApiKey"
@@ -304,7 +305,7 @@
     {
       "method": "POST",
       "path": "/api/fq/risk/events",
-      "source": "server/routes/game.js",
+      "source": "server/routes/game/operations.js",
       "guards": [
         "api:game.risk.write",
         "loadApiKey"
@@ -452,6 +453,14 @@
     {
       "method": "GET",
       "path": "/api/maps/:mapId/feedback",
+      "source": "server/routes/maps/feedback.js",
+      "guards": [
+        "map:FEEDBACK_VIEW"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/maps/:mapId/feedback/read",
       "source": "server/routes/maps/feedback.js",
       "guards": [
         "map:FEEDBACK_VIEW"
@@ -1007,6 +1016,7 @@
     "auth.login",
     "auth.logout",
     "auth.password_changed",
+    "feedback.read",
     "file.delete",
     "file.upload",
     "folder.create",
@@ -1138,6 +1148,35 @@
       "alteredTables": [
         "maps"
       ]
+    },
+    {
+      "file": "server/db/migrations/008_session_heartbeat.concurrent.sql",
+      "sha256": "74fbd565ebb1f5a0d42c2a25f5def72622693175fb1880952c54ba29b00df20a",
+      "tables": [],
+      "alteredTables": []
+    },
+    {
+      "file": "server/db/migrations/009_activity_heartbeat.concurrent.sql",
+      "sha256": "7f82efd7d025f8c3dfdf3b16615857463e550edd02466126847a7c24dbc62ede",
+      "tables": [],
+      "alteredTables": []
+    },
+    {
+      "file": "server/db/migrations/010_operator_feedback_and_cleanup.sql",
+      "sha256": "8d47331ed76fd0cee5f12416545e5e9fdf81f62271d23b698c3dae459e9ccf48",
+      "tables": [
+        "feedback_reads",
+        "pending_file_deletions"
+      ],
+      "alteredTables": []
+    },
+    {
+      "file": "server/db/migrations/011_storage_samples.sql",
+      "sha256": "fa08f2800c1be7c58cf2c2704d908f44ead0ea5aff728b53247b6dae41c8d95a",
+      "tables": [
+        "system_storage_samples"
+      ],
+      "alteredTables": []
     }
   ],
   "environmentVariables": {
@@ -1205,6 +1244,12 @@
         "排行榜大整数边界精确入库、排序和发布，越界拒绝整批",
         "排行榜发布快照、风险事件幂等上报与玩家封禁形成闭环",
         "同地图多 Key 共享数据，同 UID 在不同地图仍隔离",
+        "项目概览按功能授权，反馈已读只属于当前账号和地图",
+        "按分钟记录最后使用仍逐次校验密钥状态与授权",
+        "删除后磁盘失败可回收，绝不递归或删除仍被引用的文件",
+        "风控按等级与状态筛选并分页，摘要保持全图口径",
+        "同刻重复心跳不改写已有活跃记录，仍接收新 UID",
+        "容量采样按日去重，仅管理员能读取聚合监测信息",
         "文件夹、文件上传、列表、下载和级联删除形成闭环",
         "公开抽奖支持报名、防重复、开奖、状态受控永久删除与级联清理",
         "报名与开奖并发时，等待活动锁后重新验证报名状态",
@@ -1216,6 +1261,19 @@
       ]
     },
     {
+      "file": "server/tests/unit/asset-sessions.test.js",
+      "tests": [
+        "只对内容哈希使用长期缓存，未命中资源不回退 HTML，带 Cookie 仍不查库"
+      ]
+    },
+    {
+      "file": "server/tests/unit/company-layout.test.jsx",
+      "tests": [
+        "不同项目复用平台标识，不请求旧封面，入口按权限选择",
+        "首页只保留公司标识、工作入口和备案信息"
+      ]
+    },
+    {
       "file": "server/tests/unit/format.test.js",
       "tests": [
         "排行榜整数不补小数，单位换算与非整数保留两位小数"
@@ -1224,7 +1282,8 @@
     {
       "file": "server/tests/unit/logging.test.js",
       "tests": [
-        "请求凭据和响应 Set-Cookie 不写入日志"
+        "请求凭据和响应 Set-Cookie 不写入日志",
+        "访问日志只保留操作类别，问卷地址与玩家字段不入日志"
       ]
     },
     {
@@ -1275,12 +1334,21 @@
         "非法 JSON 返回稳定的 400 错误码",
         "显式服务端错误保留约定的错误码并记录日志"
       ]
+    },
+    {
+      "file": "server/tests/unit/workspace.test.js",
+      "tests": [
+        "按角色选路，保留可用功能，过滤未启用分析",
+        "近七天按日期截取，缺报日不填零，不把上一次快照当成上周同期",
+        "留存只比较有分母的样本，变化按百分点计算",
+        "只对完整前一日和连续七天基准提示显著变化"
+      ]
     }
   ],
   "sourceFiles": [
     {
       "file": "server/app.js",
-      "lines": 111
+      "lines": 163
     },
     {
       "file": "server/config.js",
@@ -1288,11 +1356,11 @@
     },
     {
       "file": "server/db/index.js",
-      "lines": 48
+      "lines": 51
     },
     {
       "file": "server/db/migrate.js",
-      "lines": 31
+      "lines": 60
     },
     {
       "file": "server/db/migrations/001_single_map_baseline.sql",
@@ -1323,8 +1391,28 @@
       "lines": 20
     },
     {
+      "file": "server/db/migrations/008_session_heartbeat.concurrent.sql",
+      "lines": 2
+    },
+    {
+      "file": "server/db/migrations/009_activity_heartbeat.concurrent.sql",
+      "lines": 2
+    },
+    {
+      "file": "server/db/migrations/010_operator_feedback_and_cleanup.sql",
+      "lines": 19
+    },
+    {
+      "file": "server/db/migrations/011_storage_samples.sql",
+      "lines": 7
+    },
+    {
+      "file": "server/db/telemetry.js",
+      "lines": 42
+    },
+    {
       "file": "server/index.js",
-      "lines": 52
+      "lines": 59
     },
     {
       "file": "server/lib/audit.js",
@@ -1340,7 +1428,7 @@
     },
     {
       "file": "server/middleware/auth.js",
-      "lines": 109
+      "lines": 117
     },
     {
       "file": "server/middleware/errors.js",
@@ -1360,7 +1448,27 @@
     },
     {
       "file": "server/routes/game.js",
-      "lines": 968
+      "lines": 32
+    },
+    {
+      "file": "server/routes/game/archives.js",
+      "lines": 341
+    },
+    {
+      "file": "server/routes/game/leaderboards.js",
+      "lines": 264
+    },
+    {
+      "file": "server/routes/game/operations.js",
+      "lines": 176
+    },
+    {
+      "file": "server/routes/game/reports.js",
+      "lines": 202
+    },
+    {
+      "file": "server/routes/game/schema.js",
+      "lines": 4
     },
     {
       "file": "server/routes/maps.js",
@@ -1376,11 +1484,11 @@
     },
     {
       "file": "server/routes/maps/feedback.js",
-      "lines": 252
+      "lines": 306
     },
     {
       "file": "server/routes/maps/files.js",
-      "lines": 337
+      "lines": 339
     },
     {
       "file": "server/routes/maps/gifts.js",
@@ -1392,7 +1500,7 @@
     },
     {
       "file": "server/routes/maps/map-lifecycle.js",
-      "lines": 838
+      "lines": 750
     },
     {
       "file": "server/routes/maps/players.js",
@@ -1404,7 +1512,7 @@
     },
     {
       "file": "server/routes/maps/risk.js",
-      "lines": 323
+      "lines": 335
     },
     {
       "file": "server/routes/maps/shared.js",
@@ -1416,7 +1524,7 @@
     },
     {
       "file": "server/routes/system.js",
-      "lines": 54
+      "lines": 57
     },
     {
       "file": "server/scripts/create-admin.js",
@@ -1435,12 +1543,24 @@
       "lines": 294
     },
     {
+      "file": "server/services/file-cleanup.js",
+      "lines": 106
+    },
+    {
       "file": "server/services/map-deletion.js",
       "lines": 146
     },
     {
+      "file": "server/services/map-directory.js",
+      "lines": 115
+    },
+    {
       "file": "server/services/metrics.js",
-      "lines": 262
+      "lines": 269
+    },
+    {
+      "file": "server/services/storage.js",
+      "lines": 48
     },
     {
       "file": "server/services/users.js",
@@ -1448,7 +1568,15 @@
     },
     {
       "file": "server/tests/integration/full-chain.test.js",
-      "lines": 3945
+      "lines": 4206
+    },
+    {
+      "file": "server/tests/unit/asset-sessions.test.js",
+      "lines": 58
+    },
+    {
+      "file": "server/tests/unit/company-layout.test.jsx",
+      "lines": 46
     },
     {
       "file": "server/tests/unit/format.test.js",
@@ -1456,7 +1584,7 @@
     },
     {
       "file": "server/tests/unit/logging.test.js",
-      "lines": 39
+      "lines": 48
     },
     {
       "file": "server/tests/unit/map-deletion.test.js",
@@ -1475,32 +1603,52 @@
       "lines": 91
     },
     {
+      "file": "server/tests/unit/workspace.test.js",
+      "lines": 81
+    },
+    {
       "file": "src/api/client.js",
       "lines": 89
     },
     {
       "file": "src/App.jsx",
-      "lines": 159
+      "lines": 167
     },
     {
       "file": "src/auth/AuthContext.jsx",
-      "lines": 76
+      "lines": 82
     },
     {
       "file": "src/components/AppShell.jsx",
-      "lines": 586
+      "lines": 722
     },
     {
-      "file": "src/components/Galaxy.jsx",
-      "lines": 418
+      "file": "src/components/CompanyLayout.jsx",
+      "lines": 36
+    },
+    {
+      "file": "src/components/DatabaseStatus.jsx",
+      "lines": 107
+    },
+    {
+      "file": "src/components/ProjectCard.jsx",
+      "lines": 167
+    },
+    {
+      "file": "src/components/ProjectMark.jsx",
+      "lines": 13
     },
     {
       "file": "src/components/ui.jsx",
       "lines": 395
     },
     {
+      "file": "src/fonts/ui.css",
+      "lines": 34
+    },
+    {
       "file": "src/main.jsx",
-      "lines": 23
+      "lines": 24
     },
     {
       "file": "src/pages/AdminAuditPage.jsx",
@@ -1508,7 +1656,7 @@
     },
     {
       "file": "src/pages/AdminSettingsPage.jsx",
-      "lines": 191
+      "lines": 193
     },
     {
       "file": "src/pages/AdminUsersPage.jsx",
@@ -1516,7 +1664,7 @@
     },
     {
       "file": "src/pages/AuthPage.jsx",
-      "lines": 183
+      "lines": 130
     },
     {
       "file": "src/pages/FeedbackPage.jsx",
@@ -1535,24 +1683,48 @@
       "lines": 463
     },
     {
+      "file": "src/pages/map-workspace/ApiKeysPanel.jsx",
+      "lines": 394
+    },
+    {
       "file": "src/pages/map-workspace/ConfigPanel.jsx",
-      "lines": 713
+      "lines": 796
     },
     {
       "file": "src/pages/map-workspace/FeedbackPanel.jsx",
-      "lines": 665
+      "lines": 740
+    },
+    {
+      "file": "src/pages/map-workspace/FilesPanel.jsx",
+      "lines": 305
     },
     {
       "file": "src/pages/map-workspace/GiftsPanel.jsx",
-      "lines": 1153
+      "lines": 854
+    },
+    {
+      "file": "src/pages/map-workspace/LeaderboardEditor.jsx",
+      "lines": 142
+    },
+    {
+      "file": "src/pages/map-workspace/LeaderboardEntries.jsx",
+      "lines": 161
     },
     {
       "file": "src/pages/map-workspace/LeaderboardsPanel.jsx",
-      "lines": 942
+      "lines": 759
+    },
+    {
+      "file": "src/pages/map-workspace/LogsPanel.jsx",
+      "lines": 152
+    },
+    {
+      "file": "src/pages/map-workspace/LotteryPanel.jsx",
+      "lines": 418
     },
     {
       "file": "src/pages/map-workspace/MetricsPanel.jsx",
-      "lines": 546
+      "lines": 641
     },
     {
       "file": "src/pages/map-workspace/PaginationControls.jsx",
@@ -1560,27 +1732,27 @@
     },
     {
       "file": "src/pages/map-workspace/PlayersPanel.jsx",
-      "lines": 756
+      "lines": 869
     },
     {
       "file": "src/pages/map-workspace/PreloadWorkspace.jsx",
       "lines": 827
     },
     {
-      "file": "src/pages/map-workspace/ResourcePanels.jsx",
-      "lines": 1130
+      "file": "src/pages/map-workspace/ResourcePanel.jsx",
+      "lines": 327
     },
     {
       "file": "src/pages/map-workspace/RiskPanel.jsx",
-      "lines": 614
+      "lines": 714
     },
     {
       "file": "src/pages/MapCenter.jsx",
-      "lines": 339
+      "lines": 327
     },
     {
       "file": "src/pages/MapWorkspace.jsx",
-      "lines": 260
+      "lines": 249
     },
     {
       "file": "src/pages/ProfilePage.jsx",
@@ -1588,19 +1760,127 @@
     },
     {
       "file": "src/pages/PublicHome.jsx",
-      "lines": 86
+      "lines": 42
     },
     {
       "file": "src/styles.css",
-      "lines": 7765
+      "lines": 25
+    },
+    {
+      "file": "src/styles/analytics.css",
+      "lines": 250
+    },
+    {
+      "file": "src/styles/auth.css",
+      "lines": 121
+    },
+    {
+      "file": "src/styles/base.css",
+      "lines": 720
+    },
+    {
+      "file": "src/styles/competition.css",
+      "lines": 383
+    },
+    {
+      "file": "src/styles/config.css",
+      "lines": 626
+    },
+    {
+      "file": "src/styles/controls.css",
+      "lines": 244
+    },
+    {
+      "file": "src/styles/dialogs.css",
+      "lines": 235
+    },
+    {
+      "file": "src/styles/feedback.css",
+      "lines": 586
+    },
+    {
+      "file": "src/styles/gifts-files.css",
+      "lines": 702
+    },
+    {
+      "file": "src/styles/insights.css",
+      "lines": 220
+    },
+    {
+      "file": "src/styles/landing.css",
+      "lines": 169
+    },
+    {
+      "file": "src/styles/metrics.css",
+      "lines": 387
+    },
+    {
+      "file": "src/styles/mobile-forms.css",
+      "lines": 304
+    },
+    {
+      "file": "src/styles/motion.css",
+      "lines": 21
+    },
+    {
+      "file": "src/styles/operations.css",
+      "lines": 587
+    },
+    {
+      "file": "src/styles/platforms.css",
+      "lines": 53
+    },
+    {
+      "file": "src/styles/players.css",
+      "lines": 99
+    },
+    {
+      "file": "src/styles/preload.css",
+      "lines": 493
+    },
+    {
+      "file": "src/styles/profile.css",
+      "lines": 165
+    },
+    {
+      "file": "src/styles/projects.css",
+      "lines": 482
+    },
+    {
+      "file": "src/styles/questionnaire.css",
+      "lines": 424
+    },
+    {
+      "file": "src/styles/responsive.css",
+      "lines": 731
+    },
+    {
+      "file": "src/styles/shell.css",
+      "lines": 371
+    },
+    {
+      "file": "src/styles/toolbar.css",
+      "lines": 97
+    },
+    {
+      "file": "src/styles/workspace.css",
+      "lines": 106
     },
     {
       "file": "src/utils/format.js",
       "lines": 44
     },
     {
+      "file": "src/utils/metric-window.js",
+      "lines": 71
+    },
+    {
       "file": "src/utils/projects.js",
       "lines": 25
+    },
+    {
+      "file": "src/utils/workspace.js",
+      "lines": 31
     }
   ]
 }

@@ -1,0 +1,219 @@
+.trend-window,
+.trend-facts,
+.activity-notice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+}
+.trend-window {
+  justify-content: space-between;
+  margin-top: 4px;
+}
+.trend-window > strong {
+  font-size: 15px;
+  font-weight: 650;
+}
+.window-select {
+  display: flex;
+  gap: 2px;
+  background: #e7eaf0;
+  padding: 3px;
+  border-radius: var(--radius-md);
+}
+.window-select button {
+  cursor: pointer;
+  min-height: 32px;
+  font-size: 13px;
+  font-weight: 550;
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: 0 14px;
+  background: transparent;
+  color: var(--muted);
+}
+.window-select button[aria-pressed="true"] {
+  background: white;
+  box-shadow: 0 1px 3px #18243614;
+  color: var(--accent-deep);
+}
+.window-select button:focus-visible,
+.leaderboard-overview-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.trend-facts {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 12px 0 0;
+}
+.trend-facts b {
+  color: var(--text);
+  font-weight: 600;
+}
+.activity-notice {
+  background: #f6f9ff;
+  border: 1px solid #ccdafa;
+  padding: 10px 15px;
+  font-size: 13px;
+  line-height: 1.65;
+  border-radius: var(--radius-md);
+}
+.activity-notice strong {
+  color: var(--accent-deep);
+}
+.activity-notice small {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+.storage-panel {
+  background: #fff;
+  padding: 20px 22px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-soft);
+}
+.storage-panel .subsection-head {
+  flex-wrap: wrap;
+}
+.storage-grid {
+  display: grid;
+  grid-template-columns: minmax(180px, 28%) minmax(0, 1fr);
+  align-items: center;
+  gap: 28px;
+}
+.storage-usage {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-right: 22px;
+  border-right: 1px solid var(--line);
+}
+.storage-usage strong {
+  font-size: 23px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+.storage-usage span,
+.storage-details dt,
+.storage-usage small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.storage-details {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 20px 12px;
+}
+.storage-details dd {
+  color: var(--text);
+  font-size: 18px;
+  line-height: 1.3;
+  font-weight: 600;
+  margin: 5px 0 0;
+}
+.storage-graph {
+  height: 48px;
+  display: flex;
+  gap: 3px;
+  align-items: flex-end;
+}
+.storage-graph i {
+  flex: 1;
+  max-width: 20px;
+  background: #aec9fc;
+  border-radius: 3px 3px 0 0;
+}
+.storage-graph i:last-child,
+.storage-graph i:hover {
+  background: var(--accent);
+}
+.leaderboard-overview-toggle {
+  display: none;
+}
+@media (max-width: 1050px) {
+  .storage-grid {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+  .storage-usage {
+    border: 0;
+    padding: 0;
+  }
+}
+@media (max-width: 760px) {
+  .storage-details {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .leaderboard-overview-toggle {
+    background: var(--surface-2);
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    gap: 10px;
+    min-height: 44px;
+    align-items: center;
+    width: 100%;
+    text-align: left;
+    justify-content: space-between;
+    padding: 0 14px;
+    font-size: 12px;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .leaderboard-overview-toggle span:last-child {
+    color: var(--accent-deep);
+  }
+  .leaderboard-overview:not(.is-open) {
+    display: none;
+  }
+  .workspace-leaderboards .view-switch-row {
+    flex-flow: row wrap;
+    align-items: center;
+  }
+  .workspace-leaderboards .compact-switch {
+    max-width: 100%;
+    width: auto;
+    flex: 1;
+  }
+  .workspace-leaderboards .view-switch-row > .btn {
+    width: auto;
+    flex: 0 0 auto;
+  }
+  .workspace-leaderboards .compact-switch button {
+    min-width: 0;
+    padding: 0 10px;
+  }
+  .workspace-leaderboards .operations-context-line .badge {
+    white-space: nowrap;
+  }
+  .window-select button {
+    min-height: 44px;
+    padding: 0 12px;
+  }
+  .window-select {
+    padding: 2px;
+  }
+  .trend-window {
+    gap: 6px;
+  }
+  .storage-panel {
+    padding: 14px;
+  }
+  .activity-notice small {
+    margin-left: 0;
+  }
+  .trend-facts {
+    gap: 3px 12px;
+  }
+  .workspace-config .config-search {
+    min-height: 44px;
+    align-self: center;
+  }
+}
+
+.storage-panel .subsection-head {
+  margin-bottom: 18px;
+}

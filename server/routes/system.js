@@ -2,6 +2,7 @@ import { Router } from "express";
 import { query } from "../db/index.js";
 import { requireAdmin, requireAuth } from "../middleware/auth.js";
 import { pagination } from "./maps/shared.js";
+import { storageStatus } from "../services/storage.js";
 
 const router = Router();
 
@@ -14,13 +15,14 @@ router.get("/health", async (_req, res) => {
 });
 
 router.get("/status", requireAuth, requireAdmin, async (_req, res) => {
-  const [users, maps, sessions, audit] = await Promise.all([
+  const [users, maps, sessions, audit, storage] = await Promise.all([
     query("SELECT COUNT(*)::int AS count FROM users"),
     query("SELECT COUNT(*)::int AS count FROM maps"),
     query("SELECT COUNT(*)::int AS count FROM sessions WHERE expires_at>NOW()"),
     query(
       "SELECT COUNT(*)::int AS count FROM audit_logs WHERE created_at>NOW()-INTERVAL '24 hours'",
     ),
+    storageStatus(),
   ]);
   res.json({
     success: true,
@@ -29,6 +31,7 @@ router.get("/status", requireAuth, requireAdmin, async (_req, res) => {
       maps: maps.rows[0].count,
       activeSessions: sessions.rows[0].count,
       auditEvents24h: audit.rows[0].count,
+      storage,
     },
   });
 });

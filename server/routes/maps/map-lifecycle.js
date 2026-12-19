@@ -1,3 +1,4 @@
+import { listMaps, mapRow } from "../../services/map-directory.js";
 import path from "node:path";
 import { z } from "zod";
 import {
@@ -98,82 +99,12 @@ const mapConfigSchema = z
 
 export function registerMapLifecycleRoutes(router) {
   router.get("/", requireAuth, async (req, res) => {
-    const params = [];
-    let accessJoin = "";
-    let accessSelect = "$1::text[] AS permissions";
-    let where = "m.status='active'";
-    if (req.user.role === "admin") {
-      params.push(ALL_MAP_PERMISSIONS);
-    } else {
-      params.push(req.user.id);
-      accessJoin =
-        "JOIN map_permissions mp ON mp.map_id=m.id AND mp.user_id=$1";
-      accessSelect = "mp.permissions";
-      where += " AND 'map.view'=ANY(mp.permissions)";
-    }
-    const result = await query(
-      `SELECT m.id,m.name,m.description,m.status,m.platform,m.cover_path,m.created_at,m.updated_at,m.analytics_features,m.analytics_revision,
-              u.display_name AS owner_name,${accessSelect},
-              (SELECT COUNT(*)::int FROM players p WHERE p.map_id=m.id) AS player_count,
-              COALESCE(
-                CASE WHEN automatic_sessions.epoch IS NOT NULL
-                  THEN automatic_activity.cumulative_users
-                  ELSE snapshot.cumulative_users
-                END,
-                0
-              ) AS cumulative_users,
-              COALESCE(
-                CASE WHEN automatic_sessions.epoch IS NOT NULL
-                  THEN automatic_sessions.total_game_count
-                  ELSE snapshot.total_game_count
-                END,
-                0
-              ) AS total_game_count,
-              COALESCE(
-                CASE WHEN automatic_sessions.epoch IS NOT NULL
-                  THEN automatic_online.online_users
-                  ELSE snapshot.online_users
-                END,
-                0
-              ) AS online_users
-         FROM maps m ${accessJoin}
-         LEFT JOIN users u ON u.id=m.owner_user_id
-         LEFT JOIN LATERAL (
-           SELECT MIN(started_at) AS epoch,
-                  COUNT(*) FILTER (
-                    WHERE COALESCE(ended_at,last_heartbeat_at)
-                      >started_at+INTERVAL '10 minutes'
-                  )::bigint AS total_game_count
-             FROM fq_metric_sessions s
-            WHERE s.map_id=m.id
-         ) automatic_sessions ON TRUE
-         LEFT JOIN LATERAL (
-           SELECT COUNT(DISTINCT a.player_uid)::bigint AS cumulative_users
-             FROM fq_metric_session_activity a
-            WHERE a.map_id=m.id
-         ) automatic_activity ON TRUE
-         LEFT JOIN LATERAL (
-           SELECT COUNT(DISTINCT a.player_uid)::bigint AS online_users
-             FROM fq_metric_session_activity a
-             JOIN fq_metric_sessions s
-               ON s.map_id=a.map_id
-              AND s.session_id=a.session_id
-            WHERE a.map_id=m.id
-              AND a.active_date=(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date
-              AND a.last_seen_at>CURRENT_TIMESTAMP-INTERVAL '120 seconds'
-              AND s.ended_at IS NULL
-         ) automatic_online ON TRUE
-         LEFT JOIN LATERAL (
-           SELECT cumulative_users,total_game_count,online_users
-             FROM map_metrics mm
-            WHERE mm.map_id=m.id
-            ORDER BY metric_date DESC
-            LIMIT 1
-         ) snapshot ON TRUE
-        WHERE ${where} ORDER BY m.updated_at DESC`,
-      params,
-    );
-    res.json({ success: true, data: result.rows.map(mapRow) });
+    const view = z
+      .enum(["overview", "navigation"])
+      .default("overview")
+      .parse(req.query.view);
+    const data = await listMaps(req.user, view === "navigation");
+    res.json({ success: true, data });
   });
 
   router.post(
@@ -248,9 +179,10 @@ export function registerMapLifecycleRoutes(router) {
       const mapId = idSchema.parse(req.params.mapId);
       const result = await transaction(
         async (client) => {
-          const current = await client.query("SELECT * FROM maps WHERE id=$1", [
-            mapId,
-          ]);
+          const current = await client.query(
+            "SELECT * FROM maps WHERE id=$1 FOR NO KEY UPDATE",
+            [mapId],
+          );
           if (!current.rows[0]) throw notFound("地图不存在");
           const next = {
             ...current.rows[0],
@@ -754,26 +686,6 @@ function mapConfigData(row) {
     preloadWorkspace: config.preloadWorkspace
       ? normalizePreloadWorkspace(config.preloadWorkspace)
       : createPreloadWorkspace(config.preloadCode || ""),
-    updatedAt: row.updated_at,
-  };
-}
-function mapRow(row) {
-  return {
-    analyticsFeatures: row.analytics_features || [],
-    analyticsRevision: row.analytics_revision || 0,
-    id: Number(row.id),
-    name: row.name,
-    description: row.description || "",
-    status: row.status,
-    platform: row.platform,
-    coverPath: row.cover_path,
-    ownerName: row.owner_name || null,
-    permissions: row.permissions || [],
-    playerCount: Number(row.player_count || 0),
-    cumulativeUsers: Number(row.cumulative_users || 0),
-    totalGameCount: Number(row.total_game_count || 0),
-    onlineUsers: Number(row.online_users || 0),
-    createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
 }

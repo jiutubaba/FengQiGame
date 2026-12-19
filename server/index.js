@@ -5,6 +5,8 @@ import { config } from "./config.js";
 import { closeDatabase, query } from "./db/index.js";
 import { migrate } from "./db/migrate.js";
 import { ensureInitialAdmin } from "./services/users.js";
+import { scheduleFileCleanup } from "./services/file-cleanup.js";
+import { scheduleStorageSamples } from "./services/storage.js";
 import { cleanupPendingMapDeletionDirectories } from "./services/map-deletion.js";
 
 await mkdir(config.uploadDir, { recursive: true });
@@ -36,7 +38,12 @@ const server = app.listen(config.PORT, "0.0.0.0", () => {
   );
 });
 
+const stopFileCleanup = scheduleFileCleanup();
+const stopStorageSamples = scheduleStorageSamples();
+
 async function shutdown(signal) {
+  stopFileCleanup();
+  stopStorageSamples();
   process.stdout.write(
     `${JSON.stringify({ level: "info", event: "server_stopping", signal })}\n`,
   );

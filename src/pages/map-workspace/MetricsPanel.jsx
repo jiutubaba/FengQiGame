@@ -1,3 +1,9 @@
+import {
+  metricWindow,
+  trendFacts,
+  activityNotice,
+} from "../../utils/metric-window";
+import { useSearchParams } from "react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BarChart3, CircleHelp, RefreshCw } from "lucide-react";
 import { api } from "../../api/client";
@@ -95,7 +101,8 @@ function metricCardValue(metric, summary, automatic) {
 }
 
 function metricCardContext(metric, summary, previous, automatic) {
-  if (metric.key === "onlineUsers") return "实时 · 120 秒心跳窗口";
+  if (metric.key === "onlineUsers")
+    return automatic ? "实时 · 120 秒心跳窗口" : "最近一次上报的快照";
   if (metric.automaticOnly && !automatic) return "需要接入自动会话统计";
   if (metric.percentage && automatic) {
     const denominator = Number(summary[metric.denominatorKey] || 0);
@@ -140,8 +147,28 @@ export default function MetricsPanel({ mapId }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
-  const [selectedMetricKey, setSelectedMetricKey] =
-    useState("dailyActiveUsers");
+  const [params, setParams] = useSearchParams();
+  const selectedMetricKey =
+    metricDefinitions.find(
+      (m) => m.key === params.get("metric") && m.trendable !== false,
+    )?.key || "dailyActiveUsers";
+  const period = [7, 14, 30].includes(Number(params.get("days")))
+    ? Number(params.get("days"))
+    : 30;
+  const setMetricView = (key, days) => {
+    const next = new URLSearchParams();
+    if (key !== "dailyActiveUsers") next.set("metric", key);
+    if (days !== 30) next.set("days", String(days));
+    setParams(next, { replace: true });
+  };
+  const windowRows = useMemo(
+    () => metricWindow(data?.trends, period),
+    [data?.trends, period],
+  );
+  const notice = useMemo(
+    () => (data?.source === "automatic" ? activityNotice(data.trends) : null),
+    [data],
+  );
   const load = useCallback(async () => {
     setLoading(true);
     setLoadError("");
@@ -225,7 +252,7 @@ export default function MetricsPanel({ mapId }) {
             className="metric-trend-button"
             aria-label={`查看${metric.label}趋势`}
             aria-pressed={selected}
-            onClick={() => setSelectedMetricKey(metric.key)}
+            onClick={() => setMetricView(metric.key, period)}
           >
             <strong>{metricCardValue(metric, summary, automatic)}</strong>
           </button>
@@ -285,9 +312,37 @@ export default function MetricsPanel({ mapId }) {
           </section>
         ))}
       </div>
+      {notice && (
+        <div className="activity-notice">
+          <strong>活跃变化</strong>
+          <span>
+            {notice.date} 活跃 {formatNumber(notice.active)} 人，较此前 7 日均值{" "}
+            {formatNumber(notice.average)} 人
+            {notice.change > 0 ? "增加" : "减少"}{" "}
+            {Math.abs(notice.change).toFixed(1)}%。
+          </span>
+          <small>变化达到 30% 时提示</small>
+        </div>
+      )}
+      <div className="trend-window">
+        <strong>趋势对比</strong>
+        <div className="window-select" role="group" aria-label="趋势日期范围">
+          {[7, 14, 30].map((days) => (
+            <button
+              key={days}
+              type="button"
+              aria-pressed={days === period}
+              onClick={() => setMetricView(selectedMetric.key, days)}
+            >
+              近 {days} 天
+            </button>
+          ))}
+        </div>
+      </div>
       <TrendChart
-        key={selectedMetric.key}
-        rows={trends}
+        key={selectedMetric.key + period}
+        rows={windowRows}
+        comparisonRows={trends}
         metric={selectedMetric}
         automatic={automatic}
       />
@@ -304,7 +359,15 @@ export default function MetricsPanel({ mapId }) {
   );
 }
 
-function TrendChart({ rows, metric, automatic }) {
+function TrendChart({ rows, metric, automatic, comparisonRows }) {
+  const facts = useMemo(
+    () => trendFacts(rows, metric, automatic),
+    [rows, metric, automatic],
+  );
+  const comparison = useMemo(
+    () => trendFacts(comparisonRows, metric, automatic),
+    [comparisonRows, metric, automatic],
+  );
   const [activeIndex, setActiveIndex] = useState(null);
   const [width, setWidth] = useState(680);
   const chartRef = useRef(null);
@@ -341,7 +404,11 @@ function TrendChart({ rows, metric, automatic }) {
     }));
     const segments = points.reduce((groups, point) => {
       const previous = groups.at(-1)?.at(-1);
-      if (!previous || point.sourceIndex !== previous.sourceIndex + 1)
+      if (
+        !previous ||
+        point.sourceIndex !== previous.sourceIndex + 1 ||
+        !areAdjacentMetricDates(point.date, previous.date)
+      )
         groups.push([point]);
       else groups.at(-1).push(point);
       return groups;
@@ -412,6 +479,34 @@ function TrendChart({ rows, metric, automatic }) {
           <span>最近有效数据 · {chartRows.at(-1).date}</span>
         </div>
       </div>
+      {facts && (
+        <div className="trend-facts">
+          <span>{facts.count} 天有效数据</span>
+          <span>
+            最高{" "}
+            <b>
+              {metric.percentage ? facts.peak + "%" : formatNumber(facts.peak)}
+            </b>{" "}
+            · {facts.peakDay.slice(5)}
+          </span>
+          {comparison?.latest === facts.latest &&
+            (metric.percentage ? comparison.points : comparison.relative) !=
+              null && (
+              <span>
+                最近有效日较 7 天前{" "}
+                <b>
+                  {metric.percentage
+                    ? (comparison.points > 0 ? "+" : "") +
+                      comparison.points.toFixed(2) +
+                      " 个百分点"
+                    : (comparison.relative > 0 ? "+" : "") +
+                      comparison.relative.toFixed(1) +
+                      "%"}
+                </b>
+              </span>
+            )}
+        </div>
+      )}
       <div className="trend-chart-stage" ref={chartRef}>
         <svg
           className="trend-chart"

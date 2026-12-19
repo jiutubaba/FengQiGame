@@ -1,0 +1,586 @@
+.config-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 9px;
+  height: 36px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  background: var(--bg);
+}
+.config-search:focus-within {
+  box-shadow: var(--focus-ring);
+  border-color: var(--accent);
+  background: var(--surface);
+}
+.config-search input {
+  appearance: none;
+  box-shadow: none;
+  outline: 0;
+  border: none;
+  background: transparent;
+  padding: 0;
+  width: 0;
+  min-width: 0;
+  flex: 1;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.config-search-empty {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 8px;
+}
+.config-sidebar .edit-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  grid-area: 1/3;
+}
+.config-sidebar button:has(.edit-dot) > svg:last-child {
+  display: none;
+}
+.edit-summary {
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  border-radius: var(--radius-sm);
+  padding: 10px 14px;
+  font-size: 13px;
+}
+.feedback-read-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.feedback-read-actions button[aria-pressed="true"] {
+  color: var(--accent-deep);
+  background: var(--accent-soft);
+  border-color: #b6c9fa;
+}
+.feedback-responses-head {
+  flex-wrap: wrap;
+}
+.feedback-response-row > header {
+  flex-wrap: wrap;
+}
+.feedback-read-one {
+  cursor: pointer;
+  font-size: 12px;
+  padding: 6px 9px;
+  border: 1px solid #dde7ff;
+  background: var(--accent-soft);
+  border-radius: 7px;
+  color: var(--accent-deep);
+}
+.feedback-read-one:hover {
+  border-color: var(--accent);
+}
+.player-inspect {
+  background: none;
+  border: 0;
+  text-align: left;
+  cursor: pointer;
+  padding: 0;
+  min-height: 40px;
+}
+.player-inspect:hover strong,
+.player-inspect:focus-visible strong {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.player-inspect:focus-visible,
+.risk-overview button:focus-visible,
+.feedback-read-one:focus-visible,
+.selection-bar button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 5px;
+}
+.player-inspect strong {
+  max-width: 21ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.player-uid {
+  display: flex;
+  align-items: center;
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+  padding: 13px;
+  gap: 12px;
+  justify-content: space-between;
+}
+.player-uid code {
+  overflow-wrap: anywhere;
+}
+.player-uid .btn {
+  flex: none;
+}
+.player-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  margin: 18px 0;
+}
+.player-facts dt,
+.recipient-summary {
+  color: var(--muted);
+  font-size: 13px;
+}
+.player-facts dd {
+  font-weight: 600;
+  margin: 4px 0 0;
+}
+.recipient-summary {
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+  max-height: 100px;
+  overflow: auto;
+  background: var(--surface-2);
+  padding: 12px;
+  margin: 0;
+  border-radius: 7px;
+}
+.selection-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  padding: 6px 14px;
+  font-size: 13px;
+}
+.selection-bar button {
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.player-directory.view-only .check-cell,
+.player-directory.view-only .align-right {
+  display: none;
+}
+.mobile-cell-label {
+  display: none;
+}
+.operations-main .leaderboard-overview {
+  gap: 14px;
+  grid-template-columns: minmax(92px, 1fr) 0.9fr 1.25fr 0.75fr 1.4fr auto;
+}
+.leaderboard-overview strong,
+.leaderboard-overview code {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  overflow: visible;
+  letter-spacing: 0;
+}
+.rank-score strong {
+  font-size: 14px;
+  color: var(--accent-deep);
+  font-variant-numeric: tabular-nums;
+}
+.operations-workspace .rank-number.rank-1 {
+  color: #9c610b;
+  background: #fff3d7;
+  border-color: #efddb2;
+}
+.operations-workspace .rank-number.rank-2 {
+  color: #455973;
+  background: #e9eff6;
+  border-color: #d5deeb;
+}
+.operations-workspace .rank-number.rank-3 {
+  color: #9f512c;
+  background: #fff1e8;
+  border-color: #efdacf;
+}
+.risk-overview {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 7px;
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-soft);
+  background: white;
+  border-radius: var(--radius-md);
+  gap: 8px;
+}
+.risk-overview button {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 5px;
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  padding: 11px 14px;
+}
+.risk-overview button span {
+  color: var(--muted);
+  font-size: 13px;
+}
+.risk-overview button strong {
+  font-size: 23px;
+  line-height: 1.2;
+  font-weight: 620;
+  letter-spacing: -0.03em;
+}
+.risk-overview button:hover {
+  background: #f6f8fd;
+}
+.risk-overview button[aria-pressed="true"] {
+  border-color: #d4e0fb;
+  background: var(--accent-soft);
+}
+.risk-overview button[aria-pressed="true"] span,
+.risk-overview button[aria-pressed="true"] strong {
+  color: var(--accent-deep);
+}
+.risk-results .risk-critical {
+  box-shadow: inset 3px 0 var(--red);
+  background: #fff7f6;
+}
+.risk-results .risk-high {
+  box-shadow: inset 3px 0 #da8548;
+}
+.risk-results .table-action {
+  color: var(--accent-deep);
+  background: var(--accent-soft);
+  border-radius: 7px;
+  padding-inline: 10px;
+}
+@media (max-width: 1280px) {
+  .operations-main .leaderboard-overview {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px 20px;
+    align-items: start;
+  }
+  .leaderboard-overview > .badge {
+    justify-self: start;
+  }
+}
+@media (max-width: 900px) {
+  .config-sidebar .config-search {
+    flex: none;
+    min-width: 160px;
+  }
+  .workspace-risk .filter-actions {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 760px) {
+  .workspace-players .module-toolbar .filter-actions,
+  .workspace-risk .module-toolbar .filter-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+    gap: 8px;
+  }
+  .workspace-players .module-toolbar .filter-actions {
+    grid-template-columns: minmax(0, 1fr) 116px;
+  }
+  .workspace-risk .module-toolbar .filter-actions .search-box {
+    grid-column: 1/-1;
+  }
+  .workspace-players .filter-actions .status-filter,
+  .workspace-risk .filter-actions .status-filter,
+  .workspace-players .filter-actions .search-box {
+    width: 100%;
+    min-width: 0;
+  }
+  .workspace-players .section-actions:not(.filter-actions) .btn {
+    flex: 1;
+    width: auto;
+  }
+  .workspace-players .filter-actions input,
+  .workspace-risk .filter-actions input {
+    min-width: 0;
+    font-size: 13px;
+  }
+  .operations-main .leaderboard-overview {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 18px;
+  }
+  .operations-main .leaderboard-overview > div {
+    gap: 2px;
+  }
+  .feedback-read-one,
+  .selection-bar button,
+  .player-inspect,
+  .feedback-read-actions button {
+    min-height: 44px;
+  }
+  .selection-bar {
+    padding: 0 10px;
+  }
+  .risk-overview {
+    gap: 2px;
+    padding: 4px;
+  }
+  .risk-overview button {
+    gap: 5px;
+    align-items: center;
+    padding: 12px 0;
+  }
+  .risk-overview button span {
+    font-size: 12px;
+  }
+  .risk-overview button strong {
+    font-size: 20px;
+  }
+  .compact-rows.table-shell {
+    scrollbar-gutter: auto;
+    overflow: visible;
+    min-width: 0;
+    border-radius: var(--radius-md);
+  }
+  .compact-rows.table-shell::before {
+    display: none;
+  }
+  .compact-rows .data-table,
+  .compact-rows .data-table :is(thead, tbody) {
+    display: block;
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+  }
+  .compact-rows .data-table tr {
+    display: grid;
+    min-width: 0;
+    align-items: center;
+    gap: 4px 8px;
+    border-bottom: 1px solid var(--line);
+    padding: 8px 12px;
+  }
+  .compact-rows .data-table tbody tr:last-child {
+    border-bottom: none;
+  }
+  .compact-rows .data-table td,
+  .compact-rows .data-table th,
+  .compact-rows .data-table td:last-child.align-right {
+    position: static;
+    min-width: 0;
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+    height: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    background: transparent;
+    line-height: 1.55;
+  }
+  .compact-rows .data-table thead tr {
+    padding: 1px 12px;
+    background: var(--surface-2);
+    border-radius: 9px 9px 0 0;
+  }
+  .compact-rows .data-table thead th {
+    display: none;
+  }
+  .compact-rows .table-action {
+    min-height: 44px;
+    min-width: 44px;
+    margin-left: 4px;
+  }
+  .compact-rows .check-cell {
+    width: auto;
+  }
+  .compact-rows .check-cell input {
+    width: 18px;
+    height: 18px;
+    cursor: pointer;
+    margin: 0;
+  }
+  .compact-rows .mobile-cell-label {
+    display: inline;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .player-directory .data-table thead tr {
+    grid-template-columns: 28px 1fr auto;
+  }
+  .player-directory .data-table thead th:is(:nth-child(4), :nth-child(6)),
+  .compact-rows:not(.view-only) .data-table thead th.check-cell {
+    display: block;
+  }
+  .player-directory .table-sort-button {
+    min-height: 44px;
+  }
+  .player-directory .data-table tbody tr {
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+    grid-template-areas: "check person level" "check uid uid" "flags flags flags" "last last controls";
+  }
+  .player-directory.view-only .data-table thead tr {
+    grid-template-columns: 1fr auto;
+  }
+  .player-directory.view-only .data-table tbody tr {
+    grid-template-columns: 1fr auto;
+    grid-template-areas: "person level" "uid uid" "flags flags" "last last";
+  }
+  .player-directory .data-table tbody .check-cell {
+    grid-area: check;
+    align-self: start;
+    display: grid;
+    min-height: 44px;
+    place-items: center;
+  }
+  .player-directory.view-only .data-table tbody .check-cell {
+    display: none;
+  }
+  .player-directory td:nth-child(2) {
+    grid-area: person;
+  }
+  .player-directory td:nth-child(3) {
+    grid-area: uid;
+  }
+  .player-directory td:nth-child(4) {
+    grid-area: level;
+    text-align: right;
+  }
+  .player-directory td:nth-child(5) {
+    grid-area: flags;
+  }
+  .player-directory td:nth-child(6) {
+    grid-area: last;
+    font-size: 12px;
+  }
+  .player-directory td:nth-child(7) {
+    grid-area: controls;
+  }
+  .player-directory .player-name strong {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+    max-width: 100%;
+  }
+  .leaderboard-table-shell .data-table thead tr {
+    display: flex;
+    min-height: 44px;
+  }
+  .leaderboard-table-shell .data-table thead tr::after {
+    content: "名次与成绩";
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .leaderboard-table-shell .data-table tbody tr {
+    grid-template-columns: 32px 31px minmax(0, 1fr) minmax(60px, 28%);
+    grid-template-areas: "check rank name score" "uid uid uid uid" "level level games games" "date date date controls";
+    padding: 9px 12px;
+  }
+  .leaderboard-table-shell.view-only .data-table tbody tr {
+    grid-template-columns: 32px minmax(0, 1fr) minmax(60px, 30%);
+    grid-template-areas: "rank name score" "uid uid uid" "level games games" "date date date";
+  }
+  .leaderboard-table-shell .check-cell {
+    grid-area: check;
+  }
+  .leaderboard-table-shell .leaderboard-entry-check {
+    margin-left: -6px;
+  }
+  .rank-position {
+    grid-area: rank;
+  }
+  .rank-name {
+    grid-area: name;
+  }
+  .rank-uid {
+    grid-area: uid;
+  }
+  .rank-score {
+    grid-area: score;
+    text-align: right;
+  }
+  .rank-score .mobile-cell-label {
+    display: block;
+  }
+  .rank-games {
+    grid-area: games;
+    text-align: right;
+  }
+  .rank-level {
+    grid-area: level;
+  }
+  .leaderboard-table-shell .data-table td.muted-cell {
+    grid-area: date;
+    font-size: 12px;
+  }
+  .leaderboard-table-shell td.align-right {
+    grid-area: controls;
+    grid-column: 3/-1;
+  }
+  .leaderboard-table-shell .data-table td.muted-cell {
+    grid-column: 1/3;
+  }
+  .leaderboard-table-shell.view-only .data-table td.muted-cell {
+    grid-column: 1/-1;
+  }
+  .risk-results .data-table thead {
+    display: none;
+  }
+  .risk-results .data-table tbody tr {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "severity player status" "rule rule times" "date date action";
+    gap: 9px;
+    padding: 14px 16px;
+  }
+  .risk-results td:nth-child(1) {
+    grid-area: severity;
+  }
+  .risk-results td:nth-child(2) {
+    grid-area: player;
+  }
+  .risk-results td:nth-child(3) {
+    grid-area: rule;
+  }
+  .risk-results td:nth-child(4) {
+    grid-area: times;
+    text-align: right;
+  }
+  .risk-results td:nth-child(5) {
+    grid-area: status;
+    text-align: right;
+  }
+  .risk-results td:nth-child(6) {
+    grid-area: date;
+  }
+  .risk-results td:nth-child(7) {
+    grid-area: action;
+  }
+  .compact-rows .table-footer {
+    min-width: 0;
+    padding: 12px;
+    flex-wrap: wrap;
+  }
+  .compact-rows .pagination {
+    overflow-x: auto;
+    max-width: 100%;
+  }
+  .compact-rows .pagination button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+@media (max-width: 450px) {
+  .leaderboard-table-shell .data-table td.muted-cell {
+    grid-column: 1/-1;
+  }
+  .leaderboard-table-shell td.align-right {
+    grid-row: 5;
+    grid-column: 1/-1;
+    border-top: 1px solid var(--line-soft);
+  }
+  .leaderboard-table-shell.view-only .data-table tbody tr {
+    grid-template-columns: 36px minmax(0, 1fr) auto;
+    grid-template-areas: "rank name score" "uid uid uid" "level level games" "date date date";
+  }
+  .feedback-read-actions {
+    width: 100%;
+  }
+  .feedback-read-actions button {
+    flex: 1;
+  }
+}

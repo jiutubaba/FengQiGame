@@ -10,6 +10,7 @@ const averageScoreSql =
   "(onboarding_score+visuals_score+gameplay_score+rewards_score+progression_score)::numeric/5";
 
 const feedbackQuerySchema = z.object({
+  unread: z.enum(["1", "0"]).optional(),
   q: z.string().trim().max(200).optional().default(""),
   starred: z.enum(["all", "starred", "unstarred"]).optional().default("all"),
   contact: z.enum(["all", "qq", "wechat", "both"]).optional().default("all"),
@@ -22,16 +23,18 @@ const feedbackQuerySchema = z.object({
   limit: z.coerce.number().int().positive().max(100).optional(),
 });
 
-const batchSchema = z
+const readSchema = z
   .object({
     responseIds: z
       .array(z.number().int().positive().safe())
       .min(1)
       .max(100)
       .refine((ids) => new Set(ids).size === ids.length, "反馈 ID 不能重复"),
-    action: z.enum(["star", "unstar", "delete"]),
   })
   .strict();
+const batchSchema = readSchema.extend({
+  action: z.enum(["star", "unstar", "delete"]),
+});
 
 const orderBySql = Object.freeze({
   created_desc: "created_at DESC,id DESC",
@@ -50,13 +53,17 @@ export function registerFeedbackRoutes(router) {
       const mapId = idSchema.parse(req.params.mapId);
       const filters = req.feedbackQuery;
       const { page, limit, offset } = pagination(filters);
-      const { whereSql, params } = feedbackFilters(mapId, filters);
-      const responseParams = [...params, limit, offset];
+      const { whereSql, params } = feedbackFilters(mapId, filters, req.user.id);
+      const responseParams = [...params, req.user.id, limit, offset];
       const [mapResult, summaryResult, countResult, responsesResult] =
         await Promise.all([
           query("SELECT feedback_token FROM maps WHERE id=$1", [mapId]),
           query(
             `SELECT COUNT(*)::int AS response_count,
+                  COUNT(*) FILTER (WHERE NOT EXISTS (
+                    SELECT 1 FROM feedback_reads r WHERE r.map_id=$1 AND r.user_id=$2
+                      AND r.response_id=feedback_responses.id
+                  ))::int AS unread_count,
                   ROUND(AVG((onboarding_score+visuals_score+gameplay_score+rewards_score+progression_score)::numeric/5),2) AS average_score,
                   ROUND(AVG(onboarding_score),2) AS onboarding_score,
                   ROUND(AVG(visuals_score),2) AS visuals_score,
@@ -65,7 +72,7 @@ export function registerFeedbackRoutes(router) {
                   ROUND(AVG(progression_score),2) AS progression_score
              FROM feedback_responses
             WHERE map_id=$1`,
-            [mapId],
+            [mapId, req.user.id],
           ),
           query(
             `SELECT COUNT(*)::int AS response_count
@@ -76,6 +83,8 @@ export function registerFeedbackRoutes(router) {
           query(
             `SELECT id,onboarding_score,visuals_score,gameplay_score,rewards_score,progression_score,
                   qq,wechat,optimization_suggestion,future_content,is_starred,created_at,
+                  EXISTS (SELECT 1 FROM feedback_reads r WHERE r.map_id=$1
+                    AND r.user_id=$${responseParams.length - 2} AND r.response_id=feedback_responses.id) AS is_read,
                   ROUND(${averageScoreSql},2) AS average_score
              FROM feedback_responses
             WHERE ${whereSql}
@@ -91,6 +100,7 @@ export function registerFeedbackRoutes(router) {
         data: {
           publicPath: `/feedback/${mapResult.rows[0].feedback_token}`,
           summary,
+          unreadCount: summaryResult.rows[0].unread_count,
           responses: responsesResult.rows.map(responseRow),
           pagination: {
             page,
@@ -99,6 +109,46 @@ export function registerFeedbackRoutes(router) {
           },
         },
       });
+    },
+  );
+
+  router.post(
+    "/:mapId/feedback/read",
+    requireMapPermission(PERMISSIONS.FEEDBACK_VIEW),
+    validate(readSchema),
+    async (req, res) => {
+      const mapId = idSchema.parse(req.params.mapId);
+      const { responseIds } = req.body;
+      const count = await transaction(
+        async (client) => {
+          const selected = await client.query(
+            "SELECT id FROM feedback_responses WHERE map_id=$1 AND id=ANY($2::bigint[]) ORDER BY id FOR KEY SHARE",
+            [mapId, responseIds],
+          );
+          if (selected.rowCount !== responseIds.length)
+            throw notFound("反馈不存在或不属于当前项目");
+          const inserted = await client.query(
+            `INSERT INTO feedback_reads(map_id,user_id,response_id)
+           SELECT $1,$2,id FROM unnest($3::bigint[]) id ORDER BY id
+           ON CONFLICT DO NOTHING`,
+            [mapId, req.user.id, responseIds],
+          );
+          if (inserted.rowCount)
+            await writeAudit(
+              req,
+              {
+                action: "feedback.read",
+                resourceType: "feedback_response",
+                mapId,
+                details: { count: inserted.rowCount },
+              },
+              client,
+            );
+          return inserted.rowCount;
+        },
+        { mapId },
+      );
+      res.json({ success: true, data: { count } });
     },
   );
 
@@ -175,7 +225,7 @@ function validateFeedbackQuery(req, _res, next) {
   return next();
 }
 
-function feedbackFilters(mapId, filters) {
+function feedbackFilters(mapId, filters, userId) {
   const conditions = ["map_id=$1"];
   const params = [mapId];
   const addValue = (value) => {
@@ -183,6 +233,9 @@ function feedbackFilters(mapId, filters) {
     return `$${params.length}`;
   };
 
+  if (filters.unread === "1")
+    conditions.push(`NOT EXISTS (SELECT 1 FROM feedback_reads r WHERE r.map_id=$1
+      AND r.user_id=${addValue(userId)} AND r.response_id=feedback_responses.id)`);
   if (filters.q) {
     const placeholder = addValue(`%${filters.q}%`);
     conditions.push(
@@ -240,6 +293,7 @@ function responseRow(row) {
     qq: row.qq || "",
     wechat: row.wechat || "",
     isStarred: Boolean(row.is_starred),
+    isRead: Boolean(row.is_read),
     optimizationSuggestion: row.optimization_suggestion || "",
     futureContent: row.future_content || "",
     createdAt: row.created_at,

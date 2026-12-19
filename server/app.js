@@ -25,6 +25,18 @@ export const LOG_REDACT_PATHS = [
   "password",
   "*.password",
 ];
+export function operationPath(url) {
+  const pathname = String(url || "").split("?")[0];
+  if (/^\/api\/fq\/metrics\/sessions\/(start|heartbeat|end)$/.test(pathname))
+    return pathname;
+  if (pathname === "/api/system/health") return pathname;
+  const group = pathname.match(
+    /^\/api\/(fq|auth|maps|public|admin|system)(?:\/|$)/,
+  );
+  if (group) return "/api/" + group[1] + "/_";
+  return pathname.startsWith("/assets/") ? "/assets/_" : "/_";
+}
+
 const logger = pino({
   level: config.LOG_LEVEL,
   redact: LOG_REDACT_PATHS,
@@ -36,6 +48,10 @@ app.set("trust proxy", config.TRUST_PROXY);
 app.use(
   pinoHttp({
     logger,
+    serializers: {
+      req: ({ id, method, url }) => ({ id, method, url: operationPath(url) }),
+      res: ({ statusCode }) => ({ statusCode }),
+    },
     genReqId: (req, res) =>
       req.headers["x-request-id"] ||
       (res.setHeader("x-request-id", requestId()),
@@ -61,6 +77,33 @@ app.use(
   }),
 );
 app.use(compression());
+if (existsSync(config.distDir)) {
+  // 只有构建时公开的资源可以绕过会话，上传下载仍经过地图权限。
+  const assets = [path.join(config.distDir, "assets")];
+  // 仅保留上一版公开分包，避免已打开页面在发布后切换模块时报错。
+  const previous = path.join(config.rootDir, "previous-assets");
+  if (config.isProduction && existsSync(previous)) assets.push(previous);
+  for (const directory of assets) {
+    app.use(
+      "/assets",
+      express.static(directory, {
+        index: false,
+        redirect: false,
+        setHeaders(res, file) {
+          if (!config.isProduction) return;
+          const hashed = /-[\w-]{8}\.(?:js|css|woff2|png|webp|svg)$/.test(file);
+          res.setHeader(
+            "Cache-Control",
+            hashed
+              ? "public, max-age=31536000, immutable"
+              : "public, max-age=3600",
+          );
+        },
+      }),
+    );
+  }
+  app.use("/assets", notFoundHandler);
+}
 app.use(express.json({ limit: "1mb" }));
 app.use(express.urlencoded({ extended: false, limit: "256kb" }));
 app.use(cookieParser());
@@ -84,7 +127,16 @@ app.use((req, _res, next) => {
   return next();
 });
 
-app.use(loadSession);
+app.use(
+  [
+    "/api/auth",
+    "/api/admin",
+    "/api/maps",
+    "/api/system/status",
+    "/api/system/audit",
+  ],
+  loadSession,
+);
 app.use("/api/auth", authRouter);
 app.use("/api/admin", adminRouter);
 app.use("/api/fq", gameRouter);
@@ -96,7 +148,7 @@ if (existsSync(config.distDir)) {
   app.use(
     express.static(config.distDir, {
       index: false,
-      maxAge: config.isProduction ? "1h" : 0,
+      maxAge: 0,
     }),
   );
   app.get("*path", (req, res, next) => {

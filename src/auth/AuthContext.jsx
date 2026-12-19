@@ -1,3 +1,4 @@
+import { useLocation } from "react-router";
 import {
   createContext,
   useCallback,
@@ -11,6 +12,11 @@ import { api } from "../api/client";
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
+  const { pathname } = useLocation();
+  const publicPage =
+    pathname === "/" ||
+    pathname.startsWith("/feedback/") ||
+    pathname.startsWith("/lottery/");
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -26,11 +32,11 @@ export function AuthProvider({ children }) {
   }, []);
 
   useEffect(() => {
-    refresh().catch(() => setLoading(false));
+    if (!publicPage) refresh().catch(() => setLoading(false));
     const clear = () => setSession(null);
     window.addEventListener("fq:unauthenticated", clear);
     return () => window.removeEventListener("fq:unauthenticated", clear);
-  }, [refresh]);
+  }, [refresh, publicPage]);
 
   const login = useCallback(
     async (credentials) => {

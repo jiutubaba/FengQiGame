@@ -1,4 +1,6 @@
-import { access, readdir, rm } from "node:fs/promises";
+import { retryPendingFiles } from "../../services/file-cleanup.js";
+import { sampleStorage } from "../../services/storage.js";
+import { access, readdir, rm, mkdir, rename, rmdir } from "node:fs/promises";
 import path from "node:path";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -119,6 +121,8 @@ describe.sequential("管理员、普通用户与游戏客户端全链路", () =>
       "player_messages",
       "lottery_campaigns",
       "feedback_responses",
+      "feedback_reads",
+      "pending_file_deletions",
       "leaderboards",
       "leaderboard_daily_collections",
       "risk_rules",
@@ -2986,6 +2990,263 @@ describe.sequential("管理员、普通用户与游戏客户端全链路", () =>
       .delete(`/api/maps/${secondMapId}/api-keys/${secondMapKeyId}`)
       .expect(200);
     await admin.delete(`/api/maps/${secondMapId}`).expect(200);
+  });
+
+  it("项目概览按功能授权，反馈已读只属于当前账号和地图", async () => {
+    const base = "/api/maps/" + mapId;
+    const auth = "/api/admin/users/" + userId + "/maps/" + mapId;
+    const original = (
+      await query(
+        "SELECT permissions FROM map_permissions WHERE map_id=$1 AND user_id=$2",
+        [mapId, userId],
+      )
+    ).rows[0].permissions;
+    const review = { responseIds: [feedbackResponseId] };
+    try {
+      await admin
+        .put(auth)
+        .send({ permissions: ["players.view"] })
+        .expect(200);
+      const restricted = (await normalUser.get("/api/maps").expect(200)).body
+        .data;
+      expect(restricted).toHaveLength(1);
+      expect(restricted[0].id).toBe(mapId);
+      expect(restricted[0].playerCount).toBeGreaterThan(0);
+      for (const field of [
+        "pendingRisk",
+        "unreadFeedback",
+        "cumulativeUsers",
+        "lastReportedAt",
+        "dailyActiveUsers",
+        "onlineUsers",
+      ]) {
+        expect(restricted[0]).not.toHaveProperty(field);
+      }
+      await normalUser.get(base + "/players").expect(200);
+      await normalUser.get(base + "/metrics").expect(403);
+      await normalUser
+        .post(base + "/feedback/read")
+        .send(review)
+        .expect(403);
+      await normalUser.get("/api/system/status").expect(403);
+      await admin
+        .put(auth)
+        .send({ permissions: ["feedback.view"] })
+        .expect(200);
+      const initial = (await normalUser.get("/api/maps").expect(200)).body
+        .data[0];
+      expect(initial.unreadFeedback).toBe(1);
+      expect(initial).not.toHaveProperty("playerCount");
+      const nav = (
+        await normalUser.get("/api/maps?view=navigation").expect(200)
+      ).body.data[0];
+      expect(nav.id).toBe(mapId);
+      expect(nav).not.toHaveProperty("unreadFeedback");
+      await normalUser.get("/api/maps?view=invalid").expect(400);
+      await normalUser
+        .post("/api/maps/" + secondMapId + "/feedback/read")
+        .send(review)
+        .expect(403);
+      const other = (await admin.get("/api/maps/" + secondMapId + "/feedback"))
+        .body.data.responses[0].id;
+      await normalUser
+        .post(base + "/feedback/read")
+        .send({ responseIds: [feedbackResponseId, other] })
+        .expect(404);
+      const unread = async (agent) =>
+        (await agent.get(base + "/feedback?unread=1").expect(200)).body.data;
+      expect((await unread(normalUser)).pagination.total).toBe(1);
+      for (const count of [1, 0]) {
+        expect(
+          (
+            await normalUser
+              .post(base + "/feedback/read")
+              .send(review)
+              .expect(200)
+          ).body.data.count,
+        ).toBe(count);
+      }
+      expect((await unread(normalUser)).pagination.total).toBe(0);
+      expect((await unread(admin)).pagination.total).toBe(1);
+      expect(
+        (await normalUser.get("/api/maps")).body.data[0].unreadFeedback,
+      ).toBe(0);
+      await normalUser
+        .post(base + "/feedback/responses/batch")
+        .send({ ...review, action: "delete" })
+        .expect(403);
+    } finally {
+      await admin.put(auth).send({ permissions: original }).expect(200);
+    }
+  });
+
+  it("按分钟记录最后使用仍逐次校验密钥状态与授权", async () => {
+    const result = await admin
+      .post("/api/maps/" + mapId + "/api-keys")
+      .send({ name: "测试使用频率", permissions: ["game.archives.read"] })
+      .expect(201);
+    const { id, token } = result.body.data;
+    const read = () =>
+      request(app).get("/api/fq/archives/global").set("fq-map-key", token);
+    const info = async () =>
+      (
+        await query(
+          "SELECT xmin::text AS version,last_used_at FROM api_keys WHERE id=$1",
+          [id],
+        )
+      ).rows[0];
+    expect((await info()).last_used_at).toBe(null);
+    await read().expect(200);
+    const before = await info();
+    expect(before.last_used_at).toBeTruthy();
+    await Promise.all([read().expect(200), read().expect(200)]);
+    const after = await info();
+    if (
+      Math.floor(before.last_used_at.getTime() / 60000) ===
+      Math.floor(after.last_used_at.getTime() / 60000)
+    ) {
+      expect(after.version).toBe(before.version);
+    }
+    await query(
+      "UPDATE api_keys SET last_used_at=NOW()-interval '2 minutes',permissions=ARRAY['game.metrics.write'] WHERE id=$1",
+      [id],
+    );
+    const old = await info();
+    await read().expect(403);
+    expect((await info()).last_used_at.getTime()).toBeGreaterThan(
+      old.last_used_at.getTime(),
+    );
+    await admin.delete("/api/maps/" + mapId + "/api-keys/" + id).expect(200);
+    await read().expect(401);
+  });
+
+  it("删除后磁盘失败可回收，绝不递归或删除仍被引用的文件", async () => {
+    const base = "/api/maps/" + mapId + "/files";
+    const upload = await admin
+      .post(base + "/upload")
+      .attach("files", Buffer.from("fixture"), "retry.txt")
+      .expect(201);
+    const id = upload.body.data[0].id;
+    const name = (
+      await query(
+        "SELECT storage_name FROM map_files WHERE map_id=$1 AND id=$2",
+        [mapId, id],
+      )
+    ).rows[0].storage_name;
+    const file = path.join(config.uploadDir, "map-" + mapId, name);
+    await query(
+      "INSERT INTO pending_file_deletions(map_id,storage_name) VALUES($1,$2)",
+      [mapId, name],
+    );
+    await retryPendingFiles();
+    await access(file);
+    await rename(file, file + ".hold");
+    await mkdir(file);
+    const removed = await admin.delete(base + "/" + id).expect(500);
+    expect(removed.body.error.code).toBe("FILE_DELETE_CLEANUP_FAILED");
+    const queued = async () =>
+      (
+        await query(
+          "SELECT attempts FROM pending_file_deletions WHERE map_id=$1 AND storage_name=$2",
+          [mapId, name],
+        )
+      ).rows;
+    expect(await queued()).toEqual([{ attempts: 1 }]);
+    await admin.get(base + "/" + id + "/download").expect(404);
+    await rmdir(file);
+    await rename(file + ".hold", file);
+    await retryPendingFiles();
+    await access(file);
+    await query(
+      "UPDATE pending_file_deletions SET retry_at=NOW() WHERE map_id=$1 AND storage_name=$2",
+      [mapId, name],
+    );
+    await retryPendingFiles();
+    expect(await queued()).toEqual([]);
+    await expect(access(file)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("风控按等级与状态筛选并分页，摘要保持全图口径", async () => {
+    const base = "/api/maps/" + secondMapId + "/risk/events";
+    await query(
+      `INSERT INTO risk_events(map_id,event_key,rule_key,rule_name,severity,player_uid,player_name,status)
+      SELECT $1,'ops-'||g,'fixture','synthetic', CASE WHEN g%5=0 THEN 'critical' ELSE 'low' END,'demo','sample','open' FROM generate_series(1,115) g`,
+      [secondMapId],
+    );
+    try {
+      const urgent = await admin
+        .get(base + "?status=open&severity=critical&limit=20&page=2")
+        .expect(200);
+      expect(urgent.body.data.items).toHaveLength(3);
+      expect(
+        urgent.body.data.items.every((event) => event.severity === "critical"),
+      ).toBe(true);
+      expect(urgent.body.pagination.total).toBe(23);
+      expect(urgent.body.data.summary.total).toBe(115);
+      const all = await admin.get(base + "?status=open&limit=20").expect(200);
+      expect(
+        all.body.data.items.every((event) => event.severity === "critical"),
+      ).toBe(true);
+      await admin.get(base + "?severity=unknown").expect(400);
+      await normalUser.get(base + "?severity=critical").expect(403);
+    } finally {
+      await query(
+        "DELETE FROM risk_events WHERE map_id=$1 AND rule_key='fixture'",
+        [secondMapId],
+      );
+    }
+  });
+
+  it("同刻重复心跳不改写已有活跃记录，仍接收新 UID", async () => {
+    const input = {
+      mapId: secondMapId,
+      sessionId: "same-timestamp-test",
+      uids: ["member-a"],
+      now: "2026-08-15T12:00:00Z",
+    };
+    await recordMetricSessionEvent({ ...input, event: "start" });
+    const versions = async () =>
+      (
+        await query(
+          `SELECT s.xmin::text AS session_version,a.xmin::text AS activity_version
+      FROM fq_metric_sessions s JOIN fq_metric_session_activity a USING(map_id,session_id)
+      WHERE s.map_id=$1 AND s.session_id=$2 AND a.player_uid='member-a'`,
+          [secondMapId, input.sessionId],
+        )
+      ).rows[0];
+    const before = await versions();
+    await recordMetricSessionEvent({
+      ...input,
+      event: "heartbeat",
+      uids: ["member-b", "member-a"],
+    });
+    expect(await versions()).toEqual(before);
+    expect(
+      (
+        await query(
+          "SELECT COUNT(*)::int n FROM fq_metric_session_activity WHERE map_id=$1 AND session_id=$2",
+          [secondMapId, input.sessionId],
+        )
+      ).rows[0].n,
+    ).toBe(2);
+    await query(
+      "DELETE FROM fq_metric_sessions WHERE map_id=$1 AND session_id=$2",
+      [secondMapId, input.sessionId],
+    );
+  });
+
+  it("容量采样按日去重，仅管理员能读取聚合监测信息", async () => {
+    await sampleStorage();
+    await sampleStorage();
+    const { storage } = (await admin.get("/api/system/status").expect(200)).body
+      .data;
+    expect(storage.bytes).toBeGreaterThan(0);
+    expect(
+      storage.samples.filter((s) => s.date === storage.samples.at(-1).date),
+    ).toHaveLength(1);
+    expect(storage.queries.total).toBeGreaterThan(0);
+    expect(storage.queries).not.toHaveProperty("sql");
+    await normalUser.get("/api/system/status").expect(403);
   });
 
   it("文件夹、文件上传、列表、下载和级联删除形成闭环", async () => {
