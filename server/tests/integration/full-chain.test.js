@@ -1976,6 +1976,105 @@ describe.sequential("管理员、普通用户与游戏客户端全链路", () =>
     expect(points.body.data[0].triggerCount).toBe(3);
   });
 
+  it("排行榜仅在请求时返回已发布的公开摘要，不暴露私有字段或受坏数据影响", async () => {
+    const key = "public_profile_test";
+    const created = await admin
+      .post(`/api/maps/${mapId}/leaderboards`)
+      .send({
+        leaderboardKey: key,
+        name: key,
+        scoreUpdateMode: "realtime_latest",
+        sortDirection: "desc",
+      })
+      .expect(201);
+    const adminPath = `/api/maps/${mapId}/leaderboards/${created.body.data.id}`;
+    const gamePath = `/api/fq/leaderboards/${key}`;
+    const profile = {
+      mapLevel: 13,
+      gameCount: 77,
+      heroName: "剑修",
+      battlePower: 120.5,
+      equipmentScore: 837,
+      equipmentNames: ["竹冠", "布衣"],
+    };
+    const send = (entries) =>
+      request(app)
+        .post(`${gamePath}/entries`)
+        .set("fq-map-key", gameToken)
+        .send({ entries })
+        .expect(200);
+    const read = (data, token = gameToken) =>
+      request(app)
+        .post(`${gamePath}/query`)
+        .set("fq-map-key", token)
+        .send(data);
+    await send([
+      {
+        uid: "private-1",
+        name: "甲",
+        score: 90,
+        metadata: {
+          secret: 123,
+          publicProfile: { ...profile, uid: "private-1", talents: [1] },
+        },
+      },
+      { uid: "private-2", name: "乙", score: 80, metadata: { profile } },
+      {
+        uid: "private-3",
+        name: "丙",
+        score: 70,
+        metadata: {
+          publicProfile: { ...profile, equipmentNames: [{}] },
+        },
+      },
+      {
+        uid: "private-4",
+        name: "丁",
+        score: 60,
+        metadata: {
+          publicProfile: { ...profile, heroName: "|cffff0000伪装" },
+        },
+      },
+    ]);
+    expect(
+      (await read({ includeProfile: true }).expect(200)).body.data.entries,
+    ).toEqual([]);
+    await admin.post(`${adminPath}/publish`).send({ limit: 100 }).expect(201);
+    await send([
+      {
+        uid: "private-1",
+        name: "新候选",
+        score: 91,
+        metadata: { publicProfile: { ...profile, mapLevel: 99 } },
+      },
+    ]);
+    await read({ includeProfile: "true" }).expect(400);
+    const otherMap = (
+      await admin.post("/api/maps").send({ name: "榜单隔离项目" }).expect(201)
+    ).body.data.id;
+    const otherKey = (
+      await admin
+        .post(`/api/maps/${otherMap}/api-keys`)
+        .send({ name: "榜单隔离", permissions: ["game.leaderboards.read"] })
+        .expect(201)
+    ).body.data.token;
+    await read({ includeProfile: true }, otherKey).expect(404);
+    await admin.delete(`/api/maps/${otherMap}`).expect(200);
+    const basic = (await read({}).expect(200)).body.data.entries;
+    expect(basic).toHaveLength(4);
+    for (const row of basic)
+      expect(Object.keys(row).sort()).toEqual([
+        "achievedAtText",
+        "name",
+        "score",
+      ]);
+    const expanded = (await read({ includeProfile: true }).expect(200)).body
+      .data.entries;
+    expect(expanded).toEqual([{ ...basic[0], profile }, ...basic.slice(1)]);
+    expect(expanded[0].name).toBe("甲");
+    await admin.delete(adminPath).expect(200);
+  });
+
   it("排行榜四种采集策略支持升降序、同日重报、策略切换和快照隔离", async () => {
     for (const mode of ["latest", "best", "realtime_latest", "realtime_best"]) {
       for (const direction of ["asc", "desc"]) {

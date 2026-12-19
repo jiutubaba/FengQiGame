@@ -118,7 +118,7 @@ curl -fsS https://fengqigame.com/api/system/health
 - 10 秒启动门闩、失败后本局 FQ 离线开局且不热恢复
 - 赛前只读取 `landing_power` 最新人工发布前 100 名和快照内本人名次，读榜失败只降级展示
 - 英雄落地后按统一公式计算战力，只批量提交北京时间当天尚未采集的玩家
-- 排行榜使用“地图榜 / 战力榜”两页签，展示前三、前 100、快照内本人名次和人工发布时间
+- 排行榜使用等级榜、战力榜和装备评分榜，按已发布快照显示前 100 和本人名次。查看按钮只读 `entries[].profile` 公开字段
 - 旧 `Server*` Lua 调用面的兼容包装
 - `tools/test_fq_server.lua` 18 项 FQ 纯 Lua 自检和 `tools/test_landing_power.lua` 落地战力回归
 
