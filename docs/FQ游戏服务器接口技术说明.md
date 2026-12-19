@@ -719,7 +719,8 @@ game.leaderboards.read
 - `playerRanks` 只包含指定 UID 中位于已发布前 100 名的玩家，榜外玩家不返回实时名次；
 - `publishedAtText` 是游戏展示的北京时间更新时间；
 - `submittedTodayUids` 在每日策略下返回请求 UID 中今日已采集玩家；实时策略固定返回空数组，客户端不应自行施加每日一次限制；
-- `entries` 按名次顺序返回，只包含游戏界面使用的 `name`、`score`、`achievedAtText`；
+- `entries` 按名次顺序返回，默认包含 `name`、`score`、`achievedAtText`。
+- 查询显式传 `includeProfile: true` 时，已发布的行可以附带 `profile`。仅提取上报时主动放入 `metadata.publicProfile` 的公开字段。未填写或格式错误时省略 `profile`，保留名次和分数。旧 `metadata.profile` 和其他元数据保持私有。
 - `playerRanks` 只包含 `rank` 与 `uid`；
 - 当前封禁只影响候选池和后续新快照，已经发布的历史快照不被回写。
 
@@ -765,7 +766,7 @@ game.leaderboards.write
 - `gameLevel`：最多 64；
 - `score`：有限数值，范围 `-9007199254740991` 到 `9007199254740991`（含边界）；整数在此范围内可精确传输，小数仍遵循 JavaScript Number 精度。任一条目超出范围时整批返回 400，不自动截断；
 - `gameCount`：0–1e12 的整数；
-- `metadata`：JSON 对象。
+- `metadata` 是 JSON 对象。可选的 `publicProfile` 用于公开存档摘要，需提供非负安全整数 `mapLevel` 和 `gameCount`。可选字段为 `heroName`、`battlePower`、`equipmentScore`、`equipmentNames`。战力是非负数，评分是非负整数，两者最大值均为 `Number.MAX_SAFE_INTEGER`。装备名列表最多 8 项，英雄名和装备名去除两端空格后长度为 1～32，不含控制字符或竖线。请勿把 UID、私有属性或存档正文放进展示字段。
 
 每日策略下，同榜单同 UID 每个北京时间自然日只接受首次提交；并发请求由独立每日采集记录原子去重，失败或结果不确定时重试会跳过已采集 UID。实时策略接受同日重复上报，也保存每日采集事实；切回每日策略后，当天已采集的 UID 会被跳过。后台移除候选不会删除采集事实。实时覆盖按服务端写入顺序处理，不提供 requestId 或版本保护；客户端应串行发送，避免迟到或重试的旧样本覆盖较新成绩。实时更优使用原子比较，不会被较差或相等分数覆盖。被后台标记为排行榜封禁的玩家不会进入候选排名和后续新快照；已经发布的历史快照不会被改写。
 

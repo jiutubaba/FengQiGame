@@ -562,6 +562,22 @@ const leaderboardEntrySchema = z.object({
 const leaderboardQuerySchema = z.object({
   uids: z.array(playerUidSchema).max(24).optional().default([]),
   limit: z.coerce.number().int().min(1).max(100).optional().default(100),
+  includeProfile: z.boolean().optional().default(false),
+});
+// 仅接受明确标记为公开的快照字段。普通 metadata 和历史 profile 不可见。
+const publicLabel = z
+  .string()
+  .trim()
+  .min(1)
+  .max(32)
+  .regex(/^[^\p{Cc}|]+$/u);
+const publicRankProfile = z.object({
+  mapLevel: z.int().nonnegative(),
+  gameCount: z.int().nonnegative(),
+  heroName: publicLabel.optional(),
+  battlePower: z.number().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+  equipmentScore: z.int().nonnegative().optional(),
+  equipmentNames: z.array(publicLabel).max(8).optional(),
 });
 const fqChinaTimeFormatter = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai",
@@ -583,11 +599,16 @@ function fqChinaTime(value) {
 }
 
 function gameLeaderboardEntryRow(row) {
-  return {
+  const entry = {
     name: row.player_name,
     score: Number(row.score),
     achievedAtText: fqChinaTime(row.updated_at),
   };
+  if (row.public_profile != null) {
+    const profile = publicRankProfile.safeParse(row.public_profile);
+    if (profile.success) entry.profile = profile.data;
+  }
+  return entry;
 }
 
 function gameLeaderboardPlayerRankRow(row) {
@@ -644,10 +665,11 @@ router.post(
     if (leaderboard.snapshot_id) {
       const [entriesResult, playerRanksResult] = await Promise.all([
         query(
-          `SELECT player_name,score,achieved_at AS updated_at
+          `SELECT player_name,score,achieved_at AS updated_at,
+                  CASE WHEN $3::boolean THEN metadata->'publicProfile' END AS public_profile
              FROM leaderboard_snapshot_entries
             WHERE snapshot_id=$1 ORDER BY rank LIMIT $2`,
-          [leaderboard.snapshot_id, req.body.limit],
+          [leaderboard.snapshot_id, req.body.limit, req.body.includeProfile],
         ),
         query(
           `SELECT rank,player_uid
