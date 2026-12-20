@@ -7,7 +7,7 @@
 - 密码与会话 Token 只保存安全哈希。API Key 同时保存认证哈希和 AES-256-GCM 密文；加密密钥只存在于运行环境，完整 Token 仅在具备地图 API Key 管理权限的显式详情请求中解密返回。
 - 登录有限流；停用用户、重置密码和修改密码必须使既有会话失效。
 - Cookie 的 Secure 策略由环境决定；公网生产必须 HTTPS、`COOKIE_SECURE=true`、正确配置 `TRUST_PROXY`。
-- 日志必须脱敏 Cookie、Authorization、`FQ-Map-Key` 和密码字段。HTTP 日志只保留操作类别、请求标识、方法、状态和耗时，禁止记录查询串、玩家 UID 路径、公开问卷或群抽地址。
+- 日志必须脱敏 Cookie、Authorization、`FQ-Map-Key` 和密码字段。HTTP 日志只保留操作类别、符合 UUID 外形的请求标识、方法、状态和耗时。对游戏 400 可补充服务端注册的路由模板及白名单校验类别。禁止记录查询串、玩家 UID 路径、动态键、字段值、公开问卷或群抽地址。
 
 ## 授权
 

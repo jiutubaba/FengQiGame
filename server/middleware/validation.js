@@ -1,10 +1,16 @@
 import { HttpError } from "../lib/errors.js";
+import { validationHint } from "./diagnostics.js";
 
 export function validate(schema, location = "body") {
-  return (req, _res, next) => {
+  return (req, res, next) => {
     const input = req[location];
     const result = schema.safeParse(input);
     if (!result.success) {
+      if (req.apiKey && res.locals)
+        res.locals.validationHint = validationHint(
+          location,
+          result.error.issues[0],
+        );
       return next(
         new HttpError(
           400,

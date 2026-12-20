@@ -24,6 +24,7 @@ export function errorHandler(error, req, res, _next) {
     message = "提交的数据不符合要求";
     details = error.flatten();
   } else if (error.type === "entity.parse.failed") {
+    if (res.locals) res.locals.invalidJson = true;
     status = 400;
     code = "INVALID_JSON";
     message = "请求数据不是有效的 JSON";
