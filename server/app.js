@@ -9,6 +9,7 @@ import pino from "pino";
 import { config } from "./config.js";
 import { requestId } from "./lib/security.js";
 import { loadSession } from "./middleware/auth.js";
+import { responseLog } from "./middleware/diagnostics.js";
 import { errorHandler, notFoundHandler } from "./middleware/errors.js";
 import authRouter from "./routes/auth.js";
 import adminRouter from "./routes/admin.js";
@@ -49,8 +50,14 @@ app.use(
   pinoHttp({
     logger,
     serializers: {
-      req: ({ id, method, url }) => ({ id, method, url: operationPath(url) }),
-      res: ({ statusCode }) => ({ statusCode }),
+      req: ({ id, method, url }) => ({
+        id: /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)
+          ? id
+          : undefined,
+        method,
+        url: operationPath(url),
+      }),
+      res: responseLog,
     },
     genReqId: (req, res) =>
       req.headers["x-request-id"] ||
