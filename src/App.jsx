@@ -12,10 +12,8 @@ const LotteryPage = lazy(() => import("./pages/LotteryPage"));
 const MapCenter = lazy(() => import("./pages/MapCenter"));
 const MapWorkspace = lazy(() => import("./pages/MapWorkspace"));
 const ProfilePage = lazy(() => import("./pages/ProfilePage"));
-const PublicHome = lazy(() => import("./pages/PublicHome"));
 
 const routeTitles = [
-  [/^\/$/, "风起游戏"],
   [/^\/login$/, "后台登录 · 风起游戏"],
   [/^\/maps$/, "项目中心 · 风起游戏"],
   [/^\/maps\/\d+/, "项目工作台 · 风起游戏"],
@@ -85,7 +83,14 @@ export default function App() {
     <Suspense fallback={<RouteFallback />}>
       <RouteTitle />
       <Routes>
-        <Route path="/" element={<PublicHome />} />
+        <Route
+          path="/"
+          element={
+            <Protected>
+              <Navigate to="/maps" replace />
+            </Protected>
+          }
+        />
         <Route path="/login" element={<AuthPage />} />
         <Route path="/lottery/:token" element={<LotteryPage />} />
         <Route path="/feedback/:token" element={<FeedbackPage />} />

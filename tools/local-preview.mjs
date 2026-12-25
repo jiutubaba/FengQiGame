@@ -144,18 +144,16 @@ const boards = [
     latestSnapshotCount: 3,
   },
 ];
-const entries = players
-  .slice(0, 3)
-  .map((player, index) => ({
-    id: index + 1,
-    rank: index + 1,
-    uid: player.uid,
-    name: player.name,
-    gameLevel: player.level,
-    score: 12500 - index * 1700,
-    gameCount: 18 - index * 3,
-    updatedAt: stamp,
-  }));
+const entries = players.slice(0, 3).map((player, index) => ({
+  id: index + 1,
+  rank: index + 1,
+  uid: player.uid,
+  name: player.name,
+  gameLevel: player.level,
+  score: 12500 - index * 1700,
+  gameCount: 18 - index * 3,
+  updatedAt: stamp,
+}));
 const riskRules = [
   {
     id: 1,
@@ -322,9 +320,9 @@ const banner = `<style>
 body{padding-top:32px!important;--preview-bar:32px}.sidebar{top:32px!important}.topbar{top:32px!important}
 .mobile-workspace-nav{top:calc(var(--topbar) + 32px)!important}
 #local-preview-label{position:fixed;inset:0 0 auto;z-index:9999;height:32px;display:flex;align-items:center;justify-content:center;gap:12px;background:#eaf0ff;border-bottom:1px solid #cad7f7;color:#234590;font:12px/1.4 system-ui,sans-serif;overflow-x:auto;white-space:nowrap}
-#local-preview-label a{color:inherit;text-decoration:underline} .landing-header{top:32px!important}
+#local-preview-label a{color:inherit;text-decoration:underline}
 @media(max-width:680px){#local-preview-label{justify-content:flex-start;padding:0 12px}#local-preview-label>span{display:none}}
-</style><aside id="local-preview-label" role="note"><strong>本地预览 · 示例数据</strong><span>只读 · 无需登录</span><a href="/maps">后台</a><a href="/">首页</a><a href="/login">登录页</a><a href="/feedback/demo-feedback">问卷</a><a href="/lottery/demo-lottery">群抽</a></aside>`;
+</style><aside id="local-preview-label" role="note"><strong>本地预览 · 示例数据</strong><span>只读 · 无需登录</span><a href="/maps">项目中心</a><a href="/login">登录页</a><a href="/feedback/demo-feedback">问卷</a><a href="/lottery/demo-lottery">群抽</a></aside>`;
 const mime = {
   ".js": "text/javascript",
   ".css": "text/css",

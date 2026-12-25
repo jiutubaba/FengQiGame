@@ -1270,7 +1270,8 @@
       "file": "server/tests/unit/company-layout.test.jsx",
       "tests": [
         "不同项目复用平台标识，不请求旧封面，入口按权限选择",
-        "首页只保留公司标识、工作入口和备案信息"
+        "根路径先检查会话，不显示中间介绍页",
+        "登录页保留公司标识和备案，不再链接到中间页"
       ]
     },
     {
@@ -1582,7 +1583,7 @@
     },
     {
       "file": "server/tests/unit/company-layout.test.jsx",
-      "lines": 46
+      "lines": 67
     },
     {
       "file": "server/tests/unit/format.test.js",
@@ -1618,11 +1619,11 @@
     },
     {
       "file": "src/App.jsx",
-      "lines": 167
+      "lines": 172
     },
     {
       "file": "src/auth/AuthContext.jsx",
-      "lines": 82
+      "lines": 80
     },
     {
       "file": "src/components/AppShell.jsx",
@@ -1630,7 +1631,7 @@
     },
     {
       "file": "src/components/CompanyLayout.jsx",
-      "lines": 36
+      "lines": 26
     },
     {
       "file": "src/components/DatabaseStatus.jsx",
@@ -1650,7 +1651,7 @@
     },
     {
       "file": "src/fonts/ui.css",
-      "lines": 34
+      "lines": 26
     },
     {
       "file": "src/main.jsx",
@@ -1674,11 +1675,11 @@
     },
     {
       "file": "src/pages/FeedbackPage.jsx",
-      "lines": 333
+      "lines": 331
     },
     {
       "file": "src/pages/LotteryPage.jsx",
-      "lines": 180
+      "lines": 185
     },
     {
       "file": "src/pages/map-workspace/AnalyticsFeatures.jsx",
@@ -1765,10 +1766,6 @@
       "lines": 301
     },
     {
-      "file": "src/pages/PublicHome.jsx",
-      "lines": 42
-    },
-    {
       "file": "src/styles.css",
       "lines": 25
     },
@@ -1785,6 +1782,10 @@
       "lines": 720
     },
     {
+      "file": "src/styles/company.css",
+      "lines": 88
+    },
+    {
       "file": "src/styles/competition.css",
       "lines": 383
     },
@@ -1794,7 +1795,7 @@
     },
     {
       "file": "src/styles/controls.css",
-      "lines": 244
+      "lines": 243
     },
     {
       "file": "src/styles/dialogs.css",
@@ -1811,10 +1812,6 @@
     {
       "file": "src/styles/insights.css",
       "lines": 220
-    },
-    {
-      "file": "src/styles/landing.css",
-      "lines": 169
     },
     {
       "file": "src/styles/metrics.css",
@@ -1854,7 +1851,7 @@
     },
     {
       "file": "src/styles/questionnaire.css",
-      "lines": 424
+      "lines": 425
     },
     {
       "file": "src/styles/responsive.css",

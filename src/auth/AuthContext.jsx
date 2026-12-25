@@ -14,9 +14,7 @@ const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   const { pathname } = useLocation();
   const publicPage =
-    pathname === "/" ||
-    pathname.startsWith("/feedback/") ||
-    pathname.startsWith("/lottery/");
+    pathname.startsWith("/feedback/") || pathname.startsWith("/lottery/");
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
 
