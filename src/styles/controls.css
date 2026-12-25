@@ -154,7 +154,6 @@
 .table-sort-button:focus-visible,
 .filter-summary button:focus-visible,
 .file-item > button:focus-visible,
-.auth-back:focus-visible,
 .hero-actions a:focus-visible,
 summary:focus-visible {
   outline: 1px solid rgba(31, 94, 255, 0.88);

@@ -49,7 +49,7 @@ export default function AuthPage() {
   };
 
   return (
-    <CompanyLayout login>
+    <CompanyLayout>
       <form className="auth-form" onSubmit={submit}>
         <div className="auth-heading">
           <h1>登录工作台</h1>

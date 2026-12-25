@@ -241,7 +241,8 @@
 ### `server/tests/unit/company-layout.test.jsx`
 
 - 不同项目复用平台标识，不请求旧封面，入口按权限选择
-- 首页只保留公司标识、工作入口和备案信息
+- 根路径先检查会话，不显示中间介绍页
+- 登录页保留公司标识和备案，不再链接到中间页
 
 ### `server/tests/unit/format.test.js`
 

@@ -373,13 +373,14 @@
   color: #eef1f8;
   font-variant-numeric: tabular-nums;
 }
-.feedback-success a,
-.feedback-unavailable a {
+.feedback-unavailable button {
   min-height: 44px;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
   margin-top: 28px;
+  padding: 0 14px;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: pointer;
   color: #89a4ff;
   font-size: 13px;
   font-weight: 650;

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Gift, ShieldCheck, Sparkles, Trophy } from "lucide-react";
-import { Link, useParams } from "react-router";
+import { useParams } from "react-router";
 import { api } from "../api/client";
 import { Badge, Button, EmptyState, Field } from "../components/ui";
 import { formatDate } from "../utils/format";
@@ -70,9 +70,14 @@ function LotteryCampaign({ token }) {
           title="无法打开活动"
           description={error || "活动不存在"}
           action={
-            <Link className="btn btn-secondary btn-md" to="/">
-              返回首页
-            </Link>
+            <Button
+              onClick={() => {
+                setLoading(true);
+                load();
+              }}
+            >
+              重新加载活动
+            </Button>
           }
         />
       </div>

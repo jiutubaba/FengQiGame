@@ -6,7 +6,7 @@ import {
   ShieldCheck,
   Star,
 } from "lucide-react";
-import { Link, useParams } from "react-router";
+import { useParams } from "react-router";
 import { api } from "../api/client";
 import { FEEDBACK_DIMENSIONS, projectPlatform } from "../utils/projects";
 
@@ -96,7 +96,9 @@ function FeedbackForm({ token }) {
           <span className="feedback-kicker">FENGQI FEEDBACK</span>
           <h1>问卷暂时无法打开</h1>
           <p>{error || "链接不存在或已停止访问。"}</p>
-          <Link to="/">返回风起游戏</Link>
+          <button type="button" onClick={load}>
+            重新加载问卷
+          </button>
         </div>
       </div>
     );
@@ -106,13 +108,13 @@ function FeedbackForm({ token }) {
     <div className="feedback-page">
       <main className="feedback-shell">
         <aside className="feedback-intro">
-          <Link className="feedback-brand" to="/">
+          <div className="feedback-brand">
             <img src="/assets/fengqi-mark.svg?v=attio" alt="" />
             <span>
               <strong>风起游戏</strong>
               <small>FENGQI GAMES</small>
             </span>
-          </Link>
+          </div>
           <div className="feedback-intro-copy">
             <span className="feedback-kicker">{platform?.label}</span>
             <p className="feedback-index">PLAYER / FEEDBACK</p>
@@ -152,10 +154,6 @@ function FeedbackForm({ token }) {
                 <strong>{submitted.averageScore.toFixed(2)}</strong> /
                 5.00，内容已经提交给项目团队。
               </p>
-              <Link to="/">
-                返回风起游戏
-                <ArrowRight size={16} />
-              </Link>
             </div>
           ) : (
             <form className="feedback-form" onSubmit={submit}>
