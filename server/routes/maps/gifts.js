@@ -5,7 +5,7 @@ import { conflict, HttpError, notFound } from "../../lib/errors.js";
 import { createOpaqueToken } from "../../lib/security.js";
 import { PERMISSIONS, requireMapPermission } from "../../middleware/auth.js";
 import { validate } from "../../middleware/validation.js";
-import { idSchema, pagination } from "./shared.js";
+import { idSchema, pagination, readPlayerPage } from "./shared.js";
 
 export function registerGiftRoutes(router) {
   router.get(
@@ -169,40 +169,14 @@ export function registerGiftRoutes(router) {
           parsedGiftFilterIds.error.flatten(),
         );
       }
-      const giftFilterIds = parsedGiftFilterIds.data;
-      const params = [mapId];
-      let where = "p.map_id=$1";
-      if (q) {
-        params.push(`%${q}%`);
-        where += ` AND (p.uid ILIKE $${params.length} OR p.name ILIKE $${params.length})`;
-      }
-      if (giftFilterIds.length) {
-        params.push(giftFilterIds);
-        where += ` AND EXISTS (
-          SELECT 1
-            FROM gift_entitlements filter_ge
-            JOIN gifts filter_g
-              ON filter_g.id=filter_ge.gift_id AND filter_g.map_id=$1
-           WHERE filter_ge.map_id=$1
-             AND filter_ge.player_id=p.id
-             AND filter_ge.value>0
-             AND filter_ge.gift_id=ANY($${params.length}::bigint[])
-        )`;
-      }
-      const total = await query(
-        `SELECT COUNT(*)::int AS count FROM players p WHERE ${where}`,
-        params,
-      );
-      params.push(limit, offset);
-      const players = await query(
-        `SELECT p.id,p.uid,p.name,p.last_active_at
-           FROM players p
-          WHERE ${where}
-          ORDER BY p.last_active_at DESC NULLS LAST,p.id DESC
-          LIMIT $${params.length - 1} OFFSET $${params.length}`,
-        params,
-      );
-      const playerIds = players.rows.map((player) => player.id);
+      const { rows, total } = await readPlayerPage({
+        mapId,
+        q,
+        limit,
+        offset,
+        giftIds: parsedGiftFilterIds.data,
+      });
+      const playerIds = rows.map((player) => player.id);
       const entitlements = playerIds.length
         ? await query(
             `SELECT ge.player_id,ge.gift_id,ge.value,ge.updated_at
@@ -228,14 +202,14 @@ export function registerGiftRoutes(router) {
       }
       res.json({
         success: true,
-        data: players.rows.map((player) => ({
+        data: rows.map((player) => ({
           id: Number(player.id),
           uid: player.uid,
           name: player.name,
           lastActiveAt: player.last_active_at,
           entitlements: entitlementsByPlayer.get(Number(player.id)) || [],
         })),
-        pagination: { page, limit, total: total.rows[0].count },
+        pagination: { page, limit, total },
       });
     },
   );

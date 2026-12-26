@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { Plus, RefreshCw, Search, ShieldAlert } from "lucide-react";
 import PaginationControls from "./PaginationControls";
+import { useListRequest } from "../../api/useListRequest";
 import { api, apiPage } from "../../api/client";
 import {
   Badge,
@@ -87,77 +88,70 @@ export default function RiskPanel({ mapId, can }) {
   const [savingRule, setSavingRule] = useState(false);
   const [ruleSaveError, setRuleSaveError] = useState("");
   const ruleSaveInFlight = useRef(false);
-  const previousRiskMapId = useRef(mapId);
-  const eventRequestId = useRef(0);
   const confirmAction = useConfirm();
   const toast = useToast();
 
-  const loadRules = useCallback(async () => {
-    setRuleLoading(true);
-    setRuleLoadError("");
-    try {
-      setRules(await api(`/api/maps/${mapId}/risk/rules`));
-    } catch (error) {
-      setRuleLoadError(error.message);
-    } finally {
-      setRuleLoading(false);
-    }
-  }, [mapId]);
-
-  const loadEvents = useCallback(async () => {
-    const requestId = ++eventRequestId.current;
-    setLoading(true);
-    setEventLoadError("");
-    try {
-      const params = new URLSearchParams({ limit: "20", page: String(page) });
-      if (severity) params.set("severity", severity);
-      if (query.trim()) params.set("q", query.trim());
-      if (status) params.set("status", status);
-      const result = await apiPage(`/api/maps/${mapId}/risk/events?${params}`);
-      if (requestId !== eventRequestId.current) return;
-      const last = Math.max(
-        1,
-        Math.ceil(result.pagination.total / result.pagination.limit),
-      );
-      if (page > last) {
-        setPage(last);
-        return;
+  const fetchRules = useCallback(
+    async (signal) => {
+      setRuleLoading(true);
+      setRuleLoadError("");
+      try {
+        const rows = await api(`/api/maps/${mapId}/risk/rules`, { signal });
+        if (!signal.aborted) setRules(rows);
+      } catch (error) {
+        if (!signal.aborted) setRuleLoadError(error.message);
+      } finally {
+        if (!signal.aborted) setRuleLoading(false);
       }
-      setPagination(result.pagination);
-      setEvents(result.data.items);
-      setSummary(result.data.summary);
-    } catch (error) {
-      if (requestId === eventRequestId.current)
-        setEventLoadError(error.message);
-    } finally {
-      if (requestId === eventRequestId.current) setLoading(false);
-    }
-  }, [mapId, query, status, severity, page]);
+    },
+    [mapId],
+  );
 
-  useEffect(() => {
-    loadRules();
-  }, [loadRules]);
-  useEffect(() => {
-    if (previousRiskMapId.current === mapId) return;
-    previousRiskMapId.current = mapId;
-    setQuery("");
-    setStatus("open");
-  }, [mapId]);
+  const fetchEvents = useCallback(
+    async (signal) => {
+      setLoading(true);
+      setEventLoadError("");
+      try {
+        const params = new URLSearchParams({ limit: "20", page: String(page) });
+        if (severity) params.set("severity", severity);
+        if (query.trim()) params.set("q", query.trim());
+        if (status) params.set("status", status);
+        const result = await apiPage(
+          `/api/maps/${mapId}/risk/events?${params}`,
+          { signal },
+        );
+        if (signal.aborted) return;
+        const last = Math.max(
+          1,
+          Math.ceil(result.pagination.total / result.pagination.limit),
+        );
+        if (page > last) {
+          setPage(last);
+          return;
+        }
+        setPagination(result.pagination);
+        setEvents(result.data.items);
+        setSummary(result.data.summary);
+      } catch (error) {
+        if (!signal.aborted) setEventLoadError(error.message);
+      } finally {
+        if (!signal.aborted) setLoading(false);
+      }
+    },
+    [mapId, query, status, severity, page],
+  );
+
+  const loadRules = useListRequest(fetchRules);
   useEffect(() => {
     const next = new URLSearchParams();
     if (query.trim()) next.set("q", query.trim());
     next.set("status", status || "all");
     if (severity) next.set("severity", severity);
     if (page > 1) next.set("page", String(page));
-    setViewParams(next, { replace: true });
-  }, [query, setViewParams, status, severity, page]);
-  useEffect(() => {
-    const timer = setTimeout(loadEvents, 180);
-    return () => {
-      clearTimeout(timer);
-      eventRequestId.current += 1;
-    };
-  }, [loadEvents]);
+    if (next.toString() !== viewParams.toString())
+      setViewParams(next, { replace: true });
+  }, [query, setViewParams, status, severity, page, viewParams]);
+  const loadEvents = useListRequest(fetchEvents, { search: query });
 
   const saveRule = async () => {
     if (ruleSaveInFlight.current) return;

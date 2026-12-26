@@ -157,17 +157,19 @@ export function registerRiskRoutes(router) {
     async (req, res) => {
       const mapId = idSchema.parse(req.params.mapId);
       const { page, limit, offset } = pagination(req.query);
-      const params = [mapId];
-      let where = "r.map_id=$1";
+      const params = [mapId, limit, offset];
+      const filters = [];
       const q = String(req.query.q || "").trim();
       if (q) {
         params.push(`%${q}%`);
-        where += ` AND (r.player_uid ILIKE $${params.length} OR r.player_name ILIKE $${params.length} OR r.rule_name ILIKE $${params.length})`;
+        filters.push(
+          `(r.player_uid ILIKE $${params.length} OR r.player_name ILIKE $${params.length} OR r.rule_name ILIKE $${params.length})`,
+        );
       }
       const status = String(req.query.status || "");
       if (["open", "reviewed", "blocked", "ignored"].includes(status)) {
         params.push(status);
-        where += ` AND r.status=$${params.length}`;
+        filters.push(`r.status=$${params.length}`);
       }
       const severity = z
         .enum(["low", "medium", "high", "critical"])
@@ -175,40 +177,45 @@ export function registerRiskRoutes(router) {
         .parse(req.query.severity);
       if (severity) {
         params.push(severity);
-        where += ` AND r.severity=$${params.length}`;
+        filters.push(`r.severity=$${params.length}`);
       }
       const priority =
         status === "open"
           ? "CASE r.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,"
           : "";
-      const count = await query(
-        `SELECT COUNT(*)::int AS count FROM risk_events r WHERE ${where}`,
-        params,
-      );
-      const summary = await query(
-        `SELECT COUNT(*) FILTER (WHERE status='open')::int AS open_count,
-                COUNT(*) FILTER (WHERE severity='critical' AND status='open')::int AS critical_count,
-                COUNT(*) FILTER (WHERE status='blocked')::int AS blocked_count,
-                COUNT(*)::int AS total_count
-           FROM risk_events WHERE map_id=$1`,
-        [mapId],
-      );
-      params.push(limit, offset);
-      const result = await query(
-        `SELECT r.*,p.item_ban,p.data_ban,p.rank_ban
-           FROM risk_events r
+      const order = `${priority}r.occurred_at DESC,r.id DESC`;
+      // 汇总覆盖当前地图，只有分页按条件筛选。证据和封禁信息只读取当前页。
+      const { rows } = await query(
+        `WITH events AS MATERIALIZED (
+           SELECT r.id,r.status,r.severity,r.occurred_at,
+                  (${filters.join(" AND ") || "TRUE"}) AS matched
+             FROM risk_events r WHERE r.map_id=$1
+         ), summary AS (
+           SELECT COUNT(*) FILTER (WHERE status='open')::int AS open_count,
+                  COUNT(*) FILTER (WHERE severity='critical' AND status='open')::int AS critical_count,
+                  COUNT(*) FILTER (WHERE status='blocked')::int AS blocked_count,
+                  COUNT(*)::int AS total_count,
+                  COUNT(*) FILTER (WHERE matched)::int AS filtered_count
+             FROM events
+         ), page AS (
+           SELECT r.id FROM events r WHERE matched
+            ORDER BY ${order} LIMIT $2 OFFSET $3
+         )
+         SELECT summary.*,r.*,p.item_ban,p.data_ban,p.rank_ban
+           FROM summary
+           LEFT JOIN page ON TRUE
+           LEFT JOIN risk_events r ON r.id=page.id AND r.map_id=$1
            LEFT JOIN players p ON p.map_id=r.map_id AND p.uid=r.player_uid
-          WHERE ${where} ORDER BY ${priority}r.occurred_at DESC,r.id DESC
-          LIMIT $${params.length - 1} OFFSET $${params.length}`,
+          ORDER BY ${order}`,
         params,
       );
       res.json({
         success: true,
         data: {
-          items: result.rows.map(riskEventRow),
-          summary: riskSummaryRow(summary.rows[0]),
+          items: rows[0].id === null ? [] : rows.map(riskEventRow),
+          summary: riskSummaryRow(rows[0]),
         },
-        pagination: { page, limit, total: count.rows[0].count },
+        pagination: { page, limit, total: rows[0].filtered_count },
       });
     },
   );

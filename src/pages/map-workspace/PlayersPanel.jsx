@@ -27,6 +27,7 @@ import {
 } from "../../components/ui";
 import { formatDate, formatNumber } from "../../utils/format";
 import PaginationControls from "./PaginationControls";
+import { useListRequest } from "../../api/useListRequest";
 
 const banStatusLabels = {
   normal: "正常",
@@ -75,75 +76,58 @@ export default function PlayersPanel({ mapId, can }) {
   const [savingPlayer, setSavingPlayer] = useState(false);
   const [playerSaveError, setPlayerSaveError] = useState("");
   const playerSaveInFlight = useRef(false);
-  const playerRequestId = useRef(0);
-  const messageRequestId = useRef(0);
-  const previousPlayersMapId = useRef(mapId);
   const confirmAction = useConfirm(),
     toast = useToast(),
     manageable = can("players.manage");
-  const loadPlayers = useCallback(async () => {
-    const requestId = ++playerRequestId.current;
-    setLoading(true);
-    setLoadError("");
-    try {
-      const params = new URLSearchParams({
-        q: query,
-        page: String(page),
-        limit: "20",
-        sortBy,
-        sortDirection,
-      });
-      if (banStatus) params.set("banStatus", banStatus);
-      const result = await apiPage(`/api/maps/${mapId}/players?${params}`);
-      if (requestId !== playerRequestId.current) return;
-      const totalPages = Math.max(
-        1,
-        Math.ceil(result.pagination.total / result.pagination.limit),
-      );
-      if (page > totalPages) {
-        setPage(totalPages);
-        return;
+  const fetchPlayers = useCallback(
+    async (signal) => {
+      setLoading(true);
+      setLoadError("");
+      try {
+        const params = new URLSearchParams({
+          q: query,
+          page: String(page),
+          limit: "20",
+          sortBy,
+          sortDirection,
+        });
+        if (banStatus) params.set("banStatus", banStatus);
+        const result = await apiPage(`/api/maps/${mapId}/players?${params}`, {
+          signal,
+        });
+        if (signal.aborted) return;
+        const totalPages = Math.max(
+          1,
+          Math.ceil(result.pagination.total / result.pagination.limit),
+        );
+        if (page > totalPages) {
+          setPage(totalPages);
+          return;
+        }
+        setPlayers(result.data);
+        setPlayerPagination(result.pagination);
+      } catch (error) {
+        if (!signal.aborted) setLoadError(error.message);
+      } finally {
+        if (!signal.aborted) setLoading(false);
       }
-      setPlayers(result.data);
-      setPlayerPagination(result.pagination);
-    } catch (error) {
-      if (requestId === playerRequestId.current) setLoadError(error.message);
-    } finally {
-      if (requestId === playerRequestId.current) setLoading(false);
-    }
-  }, [banStatus, mapId, page, query, sortBy, sortDirection, toast]);
-  const loadMessages = useCallback(async () => {
-    const requestId = ++messageRequestId.current;
-    setMessageLoadError("");
-    try {
-      const messageRows = await api(`/api/maps/${mapId}/messages?limit=20`);
-      if (requestId === messageRequestId.current) setMessages(messageRows);
-    } catch (error) {
-      if (requestId === messageRequestId.current)
-        setMessageLoadError(error.message);
-    }
-  }, [mapId, toast]);
-  useEffect(() => {
-    const mapChanged = previousPlayersMapId.current !== mapId;
-    previousPlayersMapId.current = mapId;
-    playerRequestId.current += 1;
-    messageRequestId.current += 1;
-    setPlayers([]);
-    setDetails(null);
-    setMessages([]);
-    setLoadError("");
-    setMessageLoadError("");
-    setSelected([]);
-    if (mapChanged) {
-      setQuery("");
-      setBanStatus("");
-      setPage(1);
-      setSortBy("lastActiveAt");
-      setSortDirection("desc");
-    }
-    setPlayerPagination({ page: 1, limit: 20, total: 0 });
-    setLoading(true);
-  }, [mapId]);
+    },
+    [banStatus, mapId, page, query, sortBy, sortDirection],
+  );
+  const fetchMessages = useCallback(
+    async (signal) => {
+      setMessageLoadError("");
+      try {
+        const messageRows = await api(`/api/maps/${mapId}/messages?limit=20`, {
+          signal,
+        });
+        if (!signal.aborted) setMessages(messageRows);
+      } catch (error) {
+        if (!signal.aborted) setMessageLoadError(error.message);
+      }
+    },
+    [mapId],
+  );
   useEffect(() => {
     const next = new URLSearchParams();
     if (query.trim()) next.set("q", query.trim());
@@ -151,18 +135,19 @@ export default function PlayersPanel({ mapId, can }) {
     if (page > 1) next.set("page", String(page));
     if (sortBy !== "lastActiveAt") next.set("sort", sortBy);
     if (sortDirection !== "desc") next.set("direction", sortDirection);
-    setViewParams(next, { replace: true });
-  }, [banStatus, page, query, setViewParams, sortBy, sortDirection]);
-  useEffect(() => {
-    const timer = setTimeout(loadPlayers, 200);
-    return () => {
-      clearTimeout(timer);
-      playerRequestId.current += 1;
-    };
-  }, [loadPlayers]);
-  useEffect(() => {
-    loadMessages();
-  }, [loadMessages]);
+    if (next.toString() !== viewParams.toString())
+      setViewParams(next, { replace: true });
+  }, [
+    banStatus,
+    page,
+    query,
+    setViewParams,
+    sortBy,
+    sortDirection,
+    viewParams,
+  ]);
+  const loadPlayers = useListRequest(fetchPlayers, { search: query });
+  const loadMessages = useListRequest(fetchMessages);
   const refreshPlayersAndMessages = async () => {
     await Promise.all([loadPlayers(), loadMessages()]);
   };

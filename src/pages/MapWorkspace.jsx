@@ -1,11 +1,4 @@
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   NavLink,
   Navigate,
@@ -16,8 +9,10 @@ import {
 import { ShieldAlert } from "lucide-react";
 import { mapLandingPath } from "../utils/workspace";
 import { api } from "../api/client";
+import { useListRequest } from "../api/useListRequest";
 import { ANALYTICS_FEATURES } from "../../shared/analytics.js";
 import { useAuth } from "../auth/AuthContext";
+import { lazyView } from "../components/lazyView";
 import {
   Button,
   EmptyState,
@@ -26,20 +21,22 @@ import {
   SectionHead,
 } from "../components/ui";
 
-const MetricsPanel = lazy(() => import("./map-workspace/MetricsPanel"));
-const AnalyticsPanel = lazy(() => import("./map-workspace/AnalyticsPanel"));
-const ConfigPanel = lazy(() => import("./map-workspace/ConfigPanel"));
-const PlayersPanel = lazy(() => import("./map-workspace/PlayersPanel"));
-const LeaderboardsPanel = lazy(
-  () => import("./map-workspace/LeaderboardsPanel"),
-);
-const RiskPanel = lazy(() => import("./map-workspace/RiskPanel"));
-const GiftsPanel = lazy(() => import("./map-workspace/GiftsPanel"));
-const FeedbackPanel = lazy(() => import("./map-workspace/FeedbackPanel"));
-const ResourcePanel = lazy(() => import("./map-workspace/ResourcePanel"));
-const LogsPanel = lazy(() => import("./map-workspace/LogsPanel"));
-const FilesPanel = lazy(() => import("./map-workspace/FilesPanel"));
-const ApiKeysPanel = lazy(() => import("./map-workspace/ApiKeysPanel"));
+const ResourcePanel = lazyView(() => import("./map-workspace/ResourcePanel"));
+const AnalyticsPanel = lazyView(() => import("./map-workspace/AnalyticsPanel"));
+const panels = {
+  metrics: lazyView(() => import("./map-workspace/MetricsPanel")),
+  config: lazyView(() => import("./map-workspace/ConfigPanel")),
+  players: lazyView(() => import("./map-workspace/PlayersPanel")),
+  leaderboards: lazyView(() => import("./map-workspace/LeaderboardsPanel")),
+  risk: lazyView(() => import("./map-workspace/RiskPanel")),
+  gifts: lazyView(() => import("./map-workspace/GiftsPanel")),
+  feedback: lazyView(() => import("./map-workspace/FeedbackPanel")),
+  anchors: ResourcePanel,
+  points: ResourcePanel,
+  logs: lazyView(() => import("./map-workspace/LogsPanel")),
+  files: lazyView(() => import("./map-workspace/FilesPanel")),
+  "api-keys": lazyView(() => import("./map-workspace/ApiKeysPanel")),
+};
 
 const sectionTitles = {
   ...Object.fromEntries(
@@ -97,34 +94,52 @@ const sectionTitles = {
 export default function MapWorkspace() {
   const { mapId, section } = useParams();
   const navigate = useNavigate();
-  const { selectedMap, refreshMaps } = useOutletContext();
+  const { selectedMap, refreshMaps, navigationReady, mapsError } =
+    useOutletContext();
   const { isAdmin } = useAuth();
-  const [map, setMap] = useState(selectedMap || null);
-  const [loadError, setLoadError] = useState("");
-  const mapRequestId = useRef(0);
-
-  const loadMap = useCallback(async () => {
-    const requestId = ++mapRequestId.current;
-    setLoadError("");
-    try {
-      const next = await api(`/api/maps/${mapId}`);
-      if (requestId === mapRequestId.current) setMap(next);
-    } catch (error) {
-      if (requestId === mapRequestId.current) setLoadError(error.message);
-    }
-  }, [mapId]);
+  const [detail, setDetail] = useState(null);
+  const [loadError, setLoadError] = useState(null);
+  // 导航已含活跃项目的全部字段。只在未列出当前项目或导航失败时单独读取。
+  const needsDetail = navigationReady && (!selectedMap || Boolean(mapsError));
+  const map =
+    needsDetail && detail?.id === Number(mapId) ? detail : selectedMap;
+  const analysisFeature = ANALYTICS_FEATURES.find(
+    ({ key }) => section === `analysis-${key}`,
+  );
+  const Panel = analysisFeature
+    ? AnalyticsPanel
+    : Object.hasOwn(panels, section)
+      ? panels[section]
+      : null;
   useEffect(() => {
-    loadMap();
-    return () => {
-      mapRequestId.current += 1;
-    };
-  }, [loadMap]);
+    Panel?.preload();
+  }, [Panel]);
+
+  const fetchMap = useCallback(
+    async (signal) => {
+      setLoadError(null);
+      try {
+        const next = await api(`/api/maps/${mapId}`, { signal });
+        if (!signal.aborted) setDetail(next);
+      } catch (error) {
+        if (!signal.aborted) setLoadError(error);
+      }
+    },
+    [mapId],
+  );
+  const loadMap = useListRequest(fetchMap, { enabled: needsDetail });
+  useEffect(() => {
+    if (!needsDetail) {
+      setLoadError(null);
+      setDetail(null);
+    }
+  }, [needsDetail]);
 
   const title = sectionTitles[section];
   const allowed = Boolean(
     map && (isAdmin || map.permissions?.includes(title?.[2])),
   );
-  if (section && !title)
+  if (section && !Panel)
     return (
       <EmptyState
         title="功能不存在"
@@ -134,14 +149,15 @@ export default function MapWorkspace() {
         }
       />
     );
-  if ((!map || map.id !== Number(mapId)) && loadError)
-    return <ErrorState description={loadError} onRetry={loadMap} />;
-  if (!map || map.id !== Number(mapId))
+  if (
+    needsDetail &&
+    loadError &&
+    (!map || [403, 404].includes(loadError.status))
+  )
+    return <ErrorState description={loadError.message} onRetry={loadMap} />;
+  if (!navigationReady || !map)
     return <div className="loading-state">正在读取项目与权限…</div>;
   if (!section) return <Navigate replace to={mapLandingPath(map, isAdmin)} />;
-  const analysisFeature = ANALYTICS_FEATURES.find(
-    ({ key }) => section === `analysis-${key}`,
-  );
   if (analysisFeature && !map.analyticsFeatures?.includes(analysisFeature.key))
     return (
       <EmptyState
@@ -168,42 +184,12 @@ export default function MapWorkspace() {
       />
     );
 
-  const panelProps = {
-    map,
-    mapId: Number(mapId),
-    isAdmin,
-    can: (permission) => isAdmin || map.permissions?.includes(permission),
-    refreshMap: async () => {
-      const requestId = ++mapRequestId.current;
-      const next = await api(`/api/maps/${mapId}`);
-      if (requestId === mapRequestId.current) setMap(next);
-      await refreshMaps();
-    },
-    refreshMaps,
-  };
-  const panels = {
-    ...Object.fromEntries(
-      ANALYTICS_FEATURES.map(({ key }) => [
-        `analysis-${key}`,
-        <AnalyticsPanel
-          key={`${mapId}-${key}`}
-          {...panelProps}
-          feature={key}
-        />,
-      ]),
-    ),
-    metrics: <MetricsPanel {...panelProps} />,
-    config: <ConfigPanel key={mapId} {...panelProps} />,
-    players: <PlayersPanel {...panelProps} />,
-    leaderboards: <LeaderboardsPanel {...panelProps} />,
-    risk: <RiskPanel {...panelProps} />,
-    gifts: <GiftsPanel {...panelProps} />,
-    feedback: <FeedbackPanel {...panelProps} />,
-    anchors: <ResourcePanel {...panelProps} resource="anchors" />,
-    points: <ResourcePanel {...panelProps} resource="points" />,
-    logs: <LogsPanel {...panelProps} />,
-    files: <FilesPanel {...panelProps} />,
-    "api-keys": <ApiKeysPanel {...panelProps} />,
+  const refreshMap = async () => {
+    const items = await refreshMaps();
+    // 已通过详情打开的归档项目不会出现在导航中。导航重读失败由页面单独提示，
+    // 不把已成功的写操作误报为失败。
+    if (!selectedMap && !items?.some((item) => item.id === Number(mapId)))
+      await loadMap();
   };
 
   return (
@@ -229,20 +215,24 @@ export default function MapWorkspace() {
           ))}
         </nav>
       )}
-      {loadError && (
+      {needsDetail && loadError && (
         <InlineAlert
           tone="danger"
           title="项目信息刷新失败"
-          description={loadError}
+          description={loadError.message}
           action={<Button onClick={loadMap}>重新尝试</Button>}
         />
       )}
-      <Suspense
+      <Panel
         key={`${mapId}-${section}`}
-        fallback={<div className="loading-state">正在加载功能模块…</div>}
-      >
-        {panels[section]}
-      </Suspense>
+        map={map}
+        mapId={Number(mapId)}
+        isAdmin={isAdmin}
+        can={(permission) => isAdmin || map.permissions?.includes(permission)}
+        refreshMap={refreshMap}
+        feature={analysisFeature?.key}
+        resource={section}
+      />
     </div>
   );
 }

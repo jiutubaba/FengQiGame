@@ -120,19 +120,26 @@ export async function getAutomaticMetrics(mapId, now = new Date()) {
          ) AS offset_days
      ),
      user_days AS (
-       SELECT DISTINCT player_uid,active_date
-         FROM fq_metric_session_activity
-        WHERE map_id=$1
+       -- 最早展示日是今天减 29 天。流失还需向前 30 天，回流需区分间隔是否达 31 天。
+       -- 更早的全部活跃保留每个 UID 最后一天，既计入期初人数，也保留真实间隔。
+       SELECT a.player_uid,MAX(a.active_date) AS active_date
+         FROM fq_metric_session_activity a CROSS JOIN params p
+        WHERE a.map_id=$1 AND a.active_date<p.today-59
+        GROUP BY a.player_uid
+       UNION ALL
+       SELECT DISTINCT a.player_uid,a.active_date
+         FROM fq_metric_session_activity a CROSS JOIN params p
+        WHERE a.map_id=$1 AND a.active_date BETWEEN p.today-59 AND p.today
      ),
      user_activity AS (
        SELECT player_uid,active_date,
-              MIN(active_date) OVER player_history AS first_date,
+              FIRST_VALUE(active_date) OVER player_history AS first_date,
               LAG(active_date) OVER player_history AS previous_active_date,
               LEAD(active_date) OVER player_history AS next_active_date
          FROM user_days
        WINDOW player_history AS (
          PARTITION BY player_uid ORDER BY active_date
-         ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING
+         ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
        )
      ),
      daily_users AS (
@@ -143,6 +150,9 @@ export async function getAutomaticMetrics(mapId, now = new Date()) {
                 WHERE active_date-previous_active_date>=31
               )::bigint AS return_users,
               COUNT(*) FILTER (
+                WHERE next_active_date IS NULL OR next_active_date>active_date+30
+              )::bigint AS lost_after_30_days,
+              COUNT(*) FILTER (
                 WHERE previous_active_date=active_date-1
               )::bigint AS active_retained,
               COUNT(*) FILTER (
@@ -152,12 +162,6 @@ export async function getAutomaticMetrics(mapId, now = new Date()) {
                 WHERE first_date=active_date-7
               )::bigint AS seven_day_retained
          FROM user_activity
-        GROUP BY active_date
-     ),
-     daily_lost AS (
-       SELECT active_date+30 AS metric_date,COUNT(*)::bigint AS value
-         FROM user_activity
-        WHERE next_active_date IS NULL OR next_active_date>active_date+30
         GROUP BY active_date
      ),
      session_players AS (
@@ -220,7 +224,7 @@ export async function getAutomaticMetrics(mapId, now = new Date()) {
             COALESCE(dvg.value,0) AS valid_game_count,
             COALESCE(du.new_users,0) AS daily_new_users,
             COALESCE(du.active_users,0) AS daily_active_users,
-            COALESCE(dl.value,0) AS lost_user_count,
+            COALESCE(dl.lost_after_30_days,0) AS lost_user_count,
             COALESCE(du.return_users,0) AS return_user_count,
             COALESCE(du.active_retained,0) AS active_user_retained_count,
             COALESCE(previous.active_users,0) AS active_user_cohort_count,
@@ -249,7 +253,7 @@ export async function getAutomaticMetrics(mapId, now = new Date()) {
        LEFT JOIN daily_users du ON du.active_date=d.metric_date
        LEFT JOIN daily_users previous ON previous.active_date=d.metric_date-1
        LEFT JOIN daily_users seven_days_ago ON seven_days_ago.active_date=d.metric_date-7
-       LEFT JOIN daily_lost dl ON dl.metric_date=d.metric_date
+       LEFT JOIN daily_users dl ON dl.active_date=d.metric_date-30
        LEFT JOIN daily_replay dp ON dp.joined_date=d.metric_date
        LEFT JOIN daily_valid_games dvg ON dvg.started_date=d.metric_date
        WINDOW metric_days AS (ORDER BY d.metric_date)

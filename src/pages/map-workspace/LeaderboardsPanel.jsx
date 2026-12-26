@@ -1,5 +1,6 @@
 import LeaderboardEditor from "./LeaderboardEditor";
 import LeaderboardEntries from "./LeaderboardEntries";
+import { useListRequest } from "../../api/useListRequest";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { Edit3, Plus, Save, Search, Trash2, Trophy } from "lucide-react";
@@ -51,36 +52,26 @@ export default function LeaderboardsPanel({ mapId, can }) {
     setOverviewOpen(false);
   }, [selectedId, snapshotId]);
   const entriesDeleting = batchDeleting || clearingEntries || publishing;
-  const leaderboardRequestId = useRef(0);
-  const entriesRequestId = useRef(0);
   const confirmAction = useConfirm();
   const toast = useToast();
 
-  const loadLeaderboards = useCallback(async () => {
-    const requestId = ++leaderboardRequestId.current;
-    setListLoading(true);
-    setListLoadError("");
-    try {
-      const rows = await api(`/api/maps/${mapId}/leaderboards`);
-      if (requestId !== leaderboardRequestId.current) return;
-      setLeaderboards(rows);
-    } catch (error) {
-      if (requestId === leaderboardRequestId.current)
-        setListLoadError(error.message);
-    } finally {
-      if (requestId === leaderboardRequestId.current) setListLoading(false);
-    }
-  }, [mapId]);
+  const fetchLeaderboards = useCallback(
+    async (signal) => {
+      setListLoading(true);
+      setListLoadError("");
+      try {
+        const rows = await api(`/api/maps/${mapId}/leaderboards`, { signal });
+        if (!signal.aborted) setLeaderboards(rows);
+      } catch (error) {
+        if (!signal.aborted) setListLoadError(error.message);
+      } finally {
+        if (!signal.aborted) setListLoading(false);
+      }
+    },
+    [mapId],
+  );
 
-  useEffect(() => {
-    leaderboardRequestId.current += 1;
-    entriesRequestId.current += 1;
-    setLeaderboards([]);
-    setDetail(null);
-    setListLoadError("");
-    setDetailLoadError("");
-    loadLeaderboards();
-  }, [loadLeaderboards]);
+  const loadLeaderboards = useListRequest(fetchLeaderboards);
 
   useEffect(() => {
     if (listLoading) return;
@@ -97,46 +88,45 @@ export default function LeaderboardsPanel({ mapId, can }) {
     if (selectedId) next.set("leaderboard", String(selectedId));
     if (query.trim()) next.set("q", query.trim());
     if (snapshotId) next.set("snapshot", snapshotId);
-    setViewParams(next, { replace: true });
-  }, [query, selectedId, setViewParams, snapshotId]);
+    if (next.toString() !== viewParams.toString())
+      setViewParams(next, { replace: true });
+  }, [query, selectedId, setViewParams, snapshotId, viewParams]);
 
-  const loadEntries = useCallback(async () => {
-    if (!selectedId) {
-      setLoading(false);
-      return;
-    }
-    const requestId = ++entriesRequestId.current;
-    setLoading(true);
-    setDetailLoadError("");
-    try {
-      const params = new URLSearchParams({ limit: "100" });
-      if (query.trim()) params.set("q", query.trim());
-      if (snapshotId) params.set("snapshotId", snapshotId);
-      const nextDetail = await api(
-        `/api/maps/${mapId}/leaderboards/${selectedId}/entries?${params}`,
-      );
-      if (requestId !== entriesRequestId.current) return;
-      setDetail(nextDetail);
-      setSelectedEntryIds([]);
-    } catch (error) {
-      if (requestId === entriesRequestId.current)
-        setDetailLoadError(error.message);
-    } finally {
-      if (requestId === entriesRequestId.current) setLoading(false);
-    }
-  }, [mapId, selectedId, snapshotId, query]);
+  const fetchEntries = useCallback(
+    async (signal) => {
+      if (!selectedId) {
+        setLoading(false);
+        return;
+      }
+      setLoading(true);
+      setDetailLoadError("");
+      try {
+        const params = new URLSearchParams({ limit: "100" });
+        if (query.trim()) params.set("q", query.trim());
+        if (snapshotId) params.set("snapshotId", snapshotId);
+        const nextDetail = await api(
+          `/api/maps/${mapId}/leaderboards/${selectedId}/entries?${params}`,
+          { signal },
+        );
+        if (signal.aborted) return;
+        setDetail(nextDetail);
+        setSelectedEntryIds([]);
+      } catch (error) {
+        if (!signal.aborted) setDetailLoadError(error.message);
+      } finally {
+        if (!signal.aborted) setLoading(false);
+      }
+    },
+    [mapId, selectedId, snapshotId, query],
+  );
 
   useEffect(() => {
     setSelectedEntryIds([]);
     setBatchError("");
     setDetail(null);
     setLoading(true);
-    const timer = setTimeout(loadEntries, 180);
-    return () => {
-      clearTimeout(timer);
-      entriesRequestId.current += 1;
-    };
-  }, [loadEntries]);
+  }, [fetchEntries]);
+  const loadEntries = useListRequest(fetchEntries, { search: query });
 
   const selectLeaderboard = (id) => {
     setSelectedId(id);
