@@ -1,7 +1,8 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { ProjectCard } from "../../../src/components/ProjectCard";
+import { lazyView } from "../../../src/components/lazyView";
 import App from "../../../src/App";
 import { AuthProvider } from "../../../src/auth/AuthContext";
 import { ToastProvider } from "../../../src/components/ui";
@@ -12,6 +13,30 @@ function render(node) {
 }
 
 describe("通用公司界面", () => {
+  it("并行打开只取一次静态模块，切换项目不复用上次的数据", async () => {
+    const load = vi.fn(async () => ({
+      default: ({ mapId }) => <strong>{mapId}</strong>,
+    }));
+    const Page = lazyView(load);
+    expect(render(<Page mapId={1} />)).toContain("正在加载");
+    await Promise.all([Page.preload(), Page.preload()]);
+    expect(render(<Page mapId={1} />)).toBe("<strong>1</strong>");
+    expect(render(<Page mapId={2} />)).toBe("<strong>2</strong>");
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it("分包读取失败后可重新尝试，失败结果不进入模块缓存", async () => {
+    const load = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({ default: () => <strong>已恢复</strong> });
+    const Page = lazyView(load);
+    await expect(Page.preload()).resolves.toBeNull();
+    await Page.preload();
+    expect(render(<Page />)).toContain("已恢复");
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
   it("不同项目复用平台标识，不请求旧封面，入口按权限选择", () => {
     const project = {
       id: 42,

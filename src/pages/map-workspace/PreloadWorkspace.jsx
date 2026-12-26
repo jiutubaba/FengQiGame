@@ -26,14 +26,21 @@ import {
   PRELOAD_CODE_LIMIT_BYTES,
   PRELOAD_ENTRY_PATH,
   normalizePreloadWorkspace,
-  preloadWorkspaceAnalysis,
   preloadWorkspaceErrors,
-} from "../../../shared/preload-workspace.js";
+} from "../../../shared/preload-files.js";
 import { Button, Field, Modal, useConfirm } from "../../components/ui";
 
 const luaLanguage = StreamLanguage.define(luaLegacyMode);
 const PRELOAD_EDITOR_MIN_HEIGHT = 240;
 const PRELOAD_EDITOR_MAX_HEIGHT = 960;
+const noDiagnostics = [];
+const textEncoder = new TextEncoder();
+const fileSizes = new WeakMap();
+function fileBytes(file) {
+  if (!fileSizes.has(file))
+    fileSizes.set(file, textEncoder.encode(file.content).byteLength);
+  return fileSizes.get(file);
+}
 const vscodeHighlightStyle = HighlightStyle.define([
   { tag: tags.keyword, color: "#c586c0" },
   { tag: [tags.bool, tags.null], color: "#569cd6" },
@@ -119,7 +126,8 @@ export default function PreloadWorkspace({
   workspace,
   onChange,
   editable,
-  compiledBytes,
+  inspection,
+  checkFailed,
   overLimit,
 }) {
   const [selectedFilePath, setSelectedFilePath] = useState(null);
@@ -137,34 +145,24 @@ export default function PreloadWorkspace({
   const selectedFile = workspace.files.find(
     (file) => file.path === selectedFilePath,
   );
-  const [workspaceAnalysis, setWorkspaceAnalysis] = useState(() =>
-    preloadWorkspaceAnalysis(workspace),
-  );
-  const workspaceDiagnostics = workspaceAnalysis.diagnostics;
+  const workspaceDiagnostics = inspection?.diagnostics ?? noDiagnostics;
+  const checkStatus = checkFailed ? "代码检查失败" : "正在检查代码…";
   const activePaths = useMemo(
-    () => new Set(workspaceAnalysis.activePaths),
-    [workspaceAnalysis.activePaths],
+    () => new Set(inspection?.activePaths),
+    [inspection],
   );
-  const selectedFileActive = selectedFile
-    ? activePaths.has(selectedFile.path)
-    : false;
-  const selectedDiagnostics = useMemo(
-    () =>
-      selectedFile
-        ? workspaceDiagnostics.filter(
-            (diagnostic) => diagnostic.path === selectedFile.path,
-          )
-        : [],
-    [selectedFile, workspaceDiagnostics],
-  );
+  const selectedFileActive = !inspection || activePaths.has(selectedFilePath);
+  const diagnosticsByPath = useMemo(() => {
+    const byPath = new Map();
+    for (const issue of workspaceDiagnostics) {
+      if (!byPath.has(issue.path)) byPath.set(issue.path, []);
+      byPath.get(issue.path).push(issue);
+    }
+    return byPath;
+  }, [workspaceDiagnostics]);
+  const selectedDiagnostics =
+    diagnosticsByPath.get(selectedFilePath) ?? noDiagnostics;
   const firstSelectedDiagnostic = selectedDiagnostics[0];
-
-  useEffect(() => {
-    const timeout = window.setTimeout(() => {
-      setWorkspaceAnalysis(preloadWorkspaceAnalysis(workspace));
-    }, 260);
-    return () => window.clearTimeout(timeout);
-  }, [workspace]);
 
   useEffect(() => {
     if (selectedFilePath && !selectedFile) {
@@ -176,25 +174,21 @@ export default function PreloadWorkspace({
     return workspace.files.map((file) => ({
       path: file.path,
       name: baseName(file.path),
-      sizeBytes: new TextEncoder().encode(file.content).byteLength,
-      diagnosticCount: workspaceDiagnostics.filter(
-        (diagnostic) => diagnostic.path === file.path,
-      ).length,
-      active: activePaths.has(file.path),
+      sizeBytes: fileBytes(file),
+      diagnosticCount: diagnosticsByPath.get(file.path)?.length ?? 0,
+      active: !inspection || activePaths.has(file.path),
     }));
-  }, [activePaths, workspace.files, workspaceDiagnostics]);
+  }, [activePaths, workspace.files, diagnosticsByPath, inspection]);
   const sourceBytes = items.reduce((sum, item) => sum + item.sizeBytes, 0);
   const inactiveFileCount = items.filter((item) => !item.active).length;
 
   const updateFile = (content) => {
-    onChange(
-      normalizePreloadWorkspace({
-        ...workspace,
-        files: workspace.files.map((file) =>
-          file.path === selectedFilePath ? { ...file, content } : file,
-        ),
-      }),
-    );
+    onChange({
+      ...workspace,
+      files: workspace.files.map((file) =>
+        file.path === selectedFilePath ? { ...file, content } : file,
+      ),
+    });
   };
 
   const openCreate = () => {
@@ -516,7 +510,9 @@ export default function PreloadWorkspace({
             }`}
             aria-live="polite"
           >
-            {!selectedFileActive ? (
+            {!inspection ? (
+              <span>{checkStatus}</span>
+            ) : !selectedFileActive ? (
               <span className="is-inactive">
                 <FileCode2 size={13} />
                 未加载，不参与检查和发布
@@ -552,11 +548,7 @@ export default function PreloadWorkspace({
               其他文件需由 <code>main.lua</code> 的{" "}
               <code>require("文件名.lua")</code> 链加载
             </span>
-            <span>
-              {formatBytes(
-                new TextEncoder().encode(selectedFile.content).byteLength,
-              )}
-            </span>
+            <span>{formatBytes(fileBytes(selectedFile))}</span>
           </div>
         </div>
       ) : (
@@ -641,19 +633,26 @@ export default function PreloadWorkspace({
         className={`preload-workspace-status${overLimit ? " is-over-limit" : ""}${
           workspaceDiagnostics.length ? " has-diagnostics" : ""
         }`}
-        title={`源码 ${sourceBytes} 字节，安全压缩后 ${compiledBytes} 字节`}
+        title={
+          inspection
+            ? `源码 ${sourceBytes} 字节，安全压缩后 ${inspection.compiledBytes} 字节`
+            : checkStatus
+        }
       >
         <span>
           根目录 · {workspace.files.length} 个 Lua 文件
           {inactiveFileCount ? ` · ${inactiveFileCount} 个未加载` : ""} ·{" "}
-          {workspaceDiagnostics.length
-            ? `${workspaceDiagnostics.length} 个检查问题`
-            : inactiveFileCount
-              ? "生效文件检查通过"
-              : "语法与引用检查通过"}
+          {!inspection
+            ? checkStatus
+            : workspaceDiagnostics.length
+              ? `${workspaceDiagnostics.length} 个检查问题`
+              : inactiveFileCount
+                ? "生效文件检查通过"
+                : "语法与引用检查通过"}
         </span>
         <strong>
-          源码 {formatBytes(sourceBytes)} · 压缩后 {formatBytes(compiledBytes)}/
+          源码 {formatBytes(sourceBytes)} · 压缩后{" "}
+          {inspection ? formatBytes(inspection.compiledBytes) : "—"}/
           {PRELOAD_CODE_LIMIT_BYTES / 1024} KB
         </strong>
       </div>

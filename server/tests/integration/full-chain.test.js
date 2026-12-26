@@ -547,6 +547,13 @@ describe.sequential("管理员、普通用户与游戏客户端全链路", () =>
       total: 4,
     });
     expect(secondPlayerPage.body.data).toHaveLength(2);
+    for (const resource of ["players", "gifts/entitlements/players"]) {
+      const beyond = await admin
+        .get(`/api/maps/${mapId}/${resource}?q=链路玩家&page=3&limit=1`)
+        .expect(200);
+      expect(beyond.body.data).toEqual([]);
+      expect(beyond.body.pagination).toEqual({ page: 3, limit: 1, total: 2 });
+    }
     expect(
       new Set([
         ...(
@@ -869,6 +876,53 @@ describe.sequential("管理员、普通用户与游戏客户端全链路", () =>
     await admin
       .delete(`/api/maps/${mapId}/players/${unmatchedPlayerId}`)
       .expect(200);
+  });
+
+  it("活跃时间并列和无活跃记录跨页，玩家与礼包选择器保持相同顺序", async () => {
+    const created = await query(
+      "INSERT INTO maps(name,feedback_token) VALUES ('分页边界样例',gen_random_uuid()::text) RETURNING id",
+    );
+    const id = Number(created.rows[0].id);
+    try {
+      await query(
+        `INSERT INTO players(map_id,uid,name,last_active_at) VALUES
+          ($1,'newer','新玩家','2026-09-02T00:00:00Z'),
+          ($1,'empty-a','占位一',NULL),
+          ($1,'older-a','旧玩家一','2026-09-01T00:00:00Z'),
+          ($1,'older-b','旧玩家二','2026-09-01T00:00:00Z'),
+          ($1,'empty-b','占位二',NULL)`,
+        [id],
+      );
+      for (const [resource, direction, expected] of [
+        ["players", "desc", ["newer", "older-b", "older-a"]],
+        ["players", "asc", ["older-b", "older-a", "newer"]],
+        ["gifts/entitlements/players", "desc", ["newer", "older-b", "older-a"]],
+      ]) {
+        const found = [];
+        for (let page = 1; page <= 4; page++) {
+          const result = await admin
+            .get(
+              `/api/maps/${id}/${resource}?limit=2&page=${page}&sortDirection=${direction}`,
+            )
+            .expect(200);
+          expect(result.body.pagination).toEqual({ page, limit: 2, total: 5 });
+          expect(result.body.data).toHaveLength([2, 2, 1, 0][page - 1]);
+          for (const player of result.body.data) {
+            found.push(player.uid);
+            if (resource === "players")
+              expect(player.uidLocked).toBe(!player.uid.startsWith("empty"));
+            else {
+              expect(player).not.toHaveProperty("profile");
+              expect(player).not.toHaveProperty("uidLocked");
+            }
+          }
+        }
+        expect(found).toEqual([...expected, "empty-b", "empty-a"]);
+        await normalUser.get(`/api/maps/${id}/${resource}`).expect(403);
+      }
+    } finally {
+      await query("DELETE FROM maps WHERE id=$1", [id]);
+    }
   });
 
   it("玩家列表按正常和三类封禁状态在服务端筛选", async () => {
@@ -1471,6 +1525,68 @@ describe.sequential("管理员、普通用户与游戏客户端全链路", () =>
       { player_uid: "cross-midnight-user", active_date: "2026-03-01" },
       { player_uid: "cross-midnight-user", active_date: "2026-03-02" },
     ]);
+  });
+
+  it("趋势窗口首日保留早期用户、30/31 天边界和跨日首次入局", async () => {
+    const created = await query(
+      "INSERT INTO maps(name,feedback_token) VALUES ('指标边界样例',gen_random_uuid()::text) RETURNING id",
+    );
+    const id = Number(created.rows[0].id);
+    const day = (offset) =>
+      new Date(Date.parse("2026-09-01T04:00:00Z") + offset * 86_400_000);
+    const event = (sessionId, offset, uids, event = "start") =>
+      recordMetricSessionEvent({
+        mapId: id,
+        sessionId,
+        now: day(offset),
+        uids,
+        event,
+      });
+    try {
+      await event("old", -90, ["gone", "return", "several", "old"]);
+      await event("again", -61, ["several"]);
+      await event("before", -31, ["gap31", "several"]);
+      await event("limit", -30, ["gap30", "lost", "several"]);
+      await event("week", -7, ["week", "weekOther"]);
+      await event("overnight", -1, ["yesterday", "carry"]);
+      await event("overnight", 0, ["carry"], "heartbeat");
+      await event("first", 0, [
+        "gap30",
+        "gap31",
+        "return",
+        "week",
+        "yesterday",
+        "new",
+        "replay",
+      ]);
+      for (let i = 0; i < 3; i++)
+        await event("repeat-" + i, 0, ["carry", "replay"]);
+      await event("next", 1, ["lost"]);
+      const metrics = await getAutomaticMetrics(id, day(29));
+      expect(metrics.rows).toHaveLength(30);
+      expect(metrics.rows[0]).toMatchObject({
+        cumulative_users: "13",
+        daily_active_users: "8",
+        daily_new_users: "2",
+        lost_user_count: "2",
+        return_user_count: "2",
+        active_user_retained_count: "2",
+        active_user_cohort_count: "2",
+        new_user_retained_count: "2",
+        new_user_cohort_count: "2",
+        seven_day_retained_count: "1",
+        seven_day_cohort_count: "2",
+        replay_user_count: "1",
+        replay_cohort_count: "8",
+      });
+      expect(metrics.rows[1]).toMatchObject({
+        return_user_count: "1",
+        daily_new_users: "0",
+      });
+      await normalUser.get(`/api/maps/${id}/metrics`).expect(403);
+    } finally {
+      await query("DELETE FROM maps WHERE id=$1", [id]);
+    }
   });
 
   it("地图局部编辑、地图配置和系统设置均能持久化", async () => {
@@ -3042,6 +3158,7 @@ describe.sequential("管理员、普通用户与游戏客户端全链路", () =>
       ).body.data[0];
       expect(nav.id).toBe(mapId);
       expect(nav).not.toHaveProperty("unreadFeedback");
+      expect(nav).toEqual((await normalUser.get(base).expect(200)).body.data);
       await normalUser.get("/api/maps?view=invalid").expect(400);
       await normalUser
         .post("/api/maps/" + secondMapId + "/feedback/read")
@@ -3183,6 +3300,12 @@ describe.sequential("管理员、普通用户与游戏客户端全链路", () =>
       ).toBe(true);
       expect(urgent.body.pagination.total).toBe(23);
       expect(urgent.body.data.summary.total).toBe(115);
+      const beyond = await admin
+        .get(base + "?status=open&severity=critical&q=demo&limit=20&page=3")
+        .expect(200);
+      expect(beyond.body.data.items).toEqual([]);
+      expect(beyond.body.pagination.total).toBe(23);
+      expect(beyond.body.data.summary).toEqual(urgent.body.data.summary);
       const all = await admin.get(base + "?status=open&limit=20").expect(200);
       expect(
         all.body.data.items.every((event) => event.severity === "critical"),

@@ -1,11 +1,4 @@
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import {
   ArrowLeft,
@@ -18,6 +11,8 @@ import {
   Trash2,
 } from "lucide-react";
 import { api, apiPage } from "../../api/client";
+import { useListRequest } from "../../api/useListRequest";
+import { lazyView } from "../../components/lazyView";
 import {
   Badge,
   Button,
@@ -29,7 +24,7 @@ import {
 } from "../../components/ui";
 import { formatNumber } from "../../utils/format";
 import PaginationControls from "./PaginationControls";
-const LotteryPanel = lazy(() => import("./LotteryPanel"));
+const LotteryPanel = lazyView(() => import("./LotteryPanel"));
 
 export default function GiftsPanel({ mapId }) {
   const [viewParams, setViewParams] = useSearchParams();
@@ -74,98 +69,77 @@ export default function GiftsPanel({ mapId }) {
   const [applying, setApplying] = useState(false);
   const [applyError, setApplyError] = useState("");
   const applyInFlight = useRef(false);
-  const giftLoadId = useRef(0);
-  const giftPlayerRequestId = useRef(0);
-  const previousGiftMapId = useRef(mapId);
   const [moduleLoading, setModuleLoading] = useState(true);
   const [moduleLoadError, setModuleLoadError] = useState("");
   const [playerLoadError, setPlayerLoadError] = useState("");
   const confirmAction = useConfirm();
   const toast = useToast();
-  const load = useCallback(async () => {
-    const current = ++giftLoadId.current;
-    setModuleLoading(true);
-    setModuleLoadError("");
-    try {
-      const rows = await api("/api/maps/" + mapId + "/gifts");
-      if (current === giftLoadId.current) setGifts(rows);
-    } catch (error) {
-      if (current === giftLoadId.current) setModuleLoadError(error.message);
-    } finally {
-      if (current === giftLoadId.current) setModuleLoading(false);
-    }
-  }, [mapId]);
-  const loadGiftPlayers = useCallback(async () => {
-    const requestId = ++giftPlayerRequestId.current;
-    setPlayerLoading(true);
-    setPlayerLoadError("");
-    try {
-      const params = new URLSearchParams({
-        q: playerSearch,
-        page: String(playerPage),
-        limit: "10",
-      });
-      if (playerGiftFilterIds.length) {
-        params.set("giftIds", playerGiftFilterIds.join(","));
+  const fetchGifts = useCallback(
+    async (signal) => {
+      setModuleLoading(true);
+      setModuleLoadError("");
+      try {
+        const rows = await api("/api/maps/" + mapId + "/gifts", { signal });
+        if (!signal.aborted) setGifts(rows);
+      } catch (error) {
+        if (!signal.aborted) setModuleLoadError(error.message);
+      } finally {
+        if (!signal.aborted) setModuleLoading(false);
       }
-      const result = await apiPage(
-        `/api/maps/${mapId}/gifts/entitlements/players?${params}`,
-      );
-      if (requestId !== giftPlayerRequestId.current) return;
-      const totalPages = Math.max(
-        1,
-        Math.ceil(result.pagination.total / result.pagination.limit),
-      );
-      if (playerPage > totalPages) {
-        setPlayerPage(totalPages);
-        return;
-      }
-      setPlayers(result.data);
-      setPlayerPagination(result.pagination);
-      setEntitlementsByPlayer((current) => {
-        const next = { ...current };
-        for (const player of result.data) {
-          next[player.id] = Object.fromEntries(
-            player.entitlements.map((item) => [item.giftId, item.value]),
-          );
+    },
+    [mapId],
+  );
+  const fetchGiftPlayers = useCallback(
+    async (signal) => {
+      setPlayerLoading(true);
+      setPlayerLoadError("");
+      try {
+        const params = new URLSearchParams({
+          q: playerSearch,
+          page: String(playerPage),
+          limit: "10",
+        });
+        if (playerGiftFilterIds.length) {
+          params.set("giftIds", playerGiftFilterIds.join(","));
         }
-        return next;
-      });
-    } catch (error) {
-      if (requestId === giftPlayerRequestId.current)
-        setPlayerLoadError(error.message);
-    } finally {
-      if (requestId === giftPlayerRequestId.current) setPlayerLoading(false);
-    }
-  }, [mapId, playerGiftFilterIds, playerPage, playerSearch]);
-  useEffect(() => {
-    if (activeGiftView === "entitlements") load();
-  }, [activeGiftView, load]);
-  useEffect(() => {
-    if (activeGiftView !== "entitlements") return;
-    const timer = setTimeout(loadGiftPlayers, 200);
-    return () => {
-      clearTimeout(timer);
-      giftPlayerRequestId.current += 1;
-    };
-  }, [activeGiftView, loadGiftPlayers]);
-  useEffect(() => {
-    if (previousGiftMapId.current === mapId) return;
-    previousGiftMapId.current = mapId;
-    giftPlayerRequestId.current += 1;
-    setPlayers([]);
-    setSelectedPlayers([]);
-    setSelectedGifts([]);
-    setPlayerGiftFilterIds([]);
-    setGiftValues({});
-    setEntitlementsByPlayer({});
-    setPlayerSearch("");
-    setPlayerPage(1);
-    setPlayerPagination({ page: 1, limit: 10, total: 0 });
-    setPlayerLoading(true);
-    setActiveGiftView("entitlements");
-    setLotteryCount(null);
-  }, [mapId]);
+        const result = await apiPage(
+          `/api/maps/${mapId}/gifts/entitlements/players?${params}`,
+          { signal },
+        );
+        if (signal.aborted) return;
+        const totalPages = Math.max(
+          1,
+          Math.ceil(result.pagination.total / result.pagination.limit),
+        );
+        if (playerPage > totalPages) {
+          setPlayerPage(totalPages);
+          return;
+        }
+        setPlayers(result.data);
+        setPlayerPagination(result.pagination);
+        setEntitlementsByPlayer((current) => {
+          const next = { ...current };
+          for (const player of result.data) {
+            next[player.id] = Object.fromEntries(
+              player.entitlements.map((item) => [item.giftId, item.value]),
+            );
+          }
+          return next;
+        });
+      } catch (error) {
+        if (!signal.aborted) setPlayerLoadError(error.message);
+      } finally {
+        if (!signal.aborted) setPlayerLoading(false);
+      }
+    },
+    [mapId, playerGiftFilterIds, playerPage, playerSearch],
+  );
+  const showEntitlements = activeGiftView === "entitlements";
+  const load = useListRequest(fetchGifts, { enabled: showEntitlements });
+  const loadGiftPlayers = useListRequest(fetchGiftPlayers, {
+    search: playerSearch,
+    enabled: showEntitlements,
+  });
   useEffect(() => {
     const next = new URLSearchParams();
     if (activeGiftView !== "entitlements") next.set("tab", activeGiftView);
@@ -174,13 +148,15 @@ export default function GiftsPanel({ mapId }) {
     if (playerGiftFilterIds.length) {
       next.set("giftIds", playerGiftFilterIds.join(","));
     }
-    setViewParams(next, { replace: true });
+    if (next.toString() !== viewParams.toString())
+      setViewParams(next, { replace: true });
   }, [
     activeGiftView,
     playerGiftFilterIds,
     playerPage,
     playerSearch,
     setViewParams,
+    viewParams,
   ]);
   const emptyGift = {
     giftKey: "",
@@ -759,11 +735,7 @@ export default function GiftsPanel({ mapId }) {
             )
           ))}
         {activeGiftView === "lotteries" && (
-          <Suspense
-            fallback={<div className="loading-state">正在打开群抽活动…</div>}
-          >
-            <LotteryPanel mapId={mapId} onCount={setLotteryCount} />
-          </Suspense>
+          <LotteryPanel mapId={mapId} onCount={setLotteryCount} />
         )}
       </div>
       <Modal

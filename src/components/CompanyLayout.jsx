@@ -3,12 +3,7 @@ export default function CompanyLayout({ children }) {
     <div className="company-page">
       <header className="company-header">
         <div className="company-logo">
-          <img
-            src="/assets/fengqi-mark.svg?v=attio"
-            alt=""
-            width={33}
-            height={33}
-          />
+          <img src="/assets/fengqi-mark.svg" alt="" width={33} height={33} />
           风起游戏
         </div>
         <span>湖北风起文化有限公司</span>

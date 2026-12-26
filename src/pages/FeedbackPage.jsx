@@ -109,7 +109,7 @@ function FeedbackForm({ token }) {
       <main className="feedback-shell">
         <aside className="feedback-intro">
           <div className="feedback-brand">
-            <img src="/assets/fengqi-mark.svg?v=attio" alt="" />
+            <img src="/assets/fengqi-mark.svg" alt="" />
             <span>
               <strong>风起游戏</strong>
               <small>FENGQI GAMES</small>

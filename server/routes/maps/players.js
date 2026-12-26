@@ -4,7 +4,7 @@ import { writeAudit } from "../../lib/audit.js";
 import { conflict, HttpError, notFound } from "../../lib/errors.js";
 import { PERMISSIONS, requireMapPermission } from "../../middleware/auth.js";
 import { validate } from "../../middleware/validation.js";
-import { idSchema, pagination } from "./shared.js";
+import { idSchema, pagination, readPlayerPage } from "./shared.js";
 
 export function registerPlayerRoutes(router) {
   router.get(
@@ -29,41 +29,22 @@ export function registerPlayerRoutes(router) {
       if (!banStatusResult.success) {
         throw new HttpError(400, "封禁状态不符合要求", "VALIDATION_ERROR");
       }
-      const banStatus = banStatusResult.data;
-      const sortColumn = sortBy === "level" ? "level" : "last_active_at";
-      const sortSql = sortDirection === "asc" ? "ASC" : "DESC";
-      const params = [mapId];
-      let where = "p.map_id=$1";
-      if (q) {
-        params.push(`%${q}%`);
-        where += ` AND (p.uid ILIKE $${params.length} OR p.name ILIKE $${params.length})`;
-      }
-      const banWhere = {
-        normal: "p.item_ban=FALSE AND p.data_ban=FALSE AND p.rank_ban=FALSE",
-        item: "p.item_ban=TRUE",
-        data: "p.data_ban=TRUE",
-        rank: "p.rank_ban=TRUE",
-      }[banStatus];
-      if (banWhere) where += ` AND ${banWhere}`;
-      const count = await query(
-        `SELECT COUNT(*)::int AS count FROM players p WHERE ${where}`,
-        params,
-      );
-      params.push(limit, offset);
-      const result = await query(
-        `SELECT p.id,p.uid,p.name,p.level,p.game_level,p.item_ban,p.data_ban,p.rank_ban,
-                p.profile,p.last_active_at,p.created_at,p.updated_at,
-                ${playerUidLockSql("p")} AS uid_locked
-           FROM players p
-          WHERE ${where}
-          ORDER BY p.${sortColumn} ${sortSql} NULLS LAST,p.id DESC
-          LIMIT $${params.length - 1} OFFSET $${params.length}`,
-        params,
-      );
+      const { rows, total } = await readPlayerPage({
+        mapId,
+        q,
+        limit,
+        offset,
+        sortBy,
+        sortDirection,
+        banStatus: banStatusResult.data,
+        columns: `p.level,p.game_level,p.item_ban,p.data_ban,p.rank_ban,
+                  p.profile,p.created_at,p.updated_at,
+                  CASE WHEN p.id IS NOT NULL THEN ${playerUidLockSql("p")} END AS uid_locked`,
+      });
       res.json({
         success: true,
-        data: result.rows.map(playerRow),
-        pagination: { page, limit, total: count.rows[0].count },
+        data: rows.map(playerRow),
+        pagination: { page, limit, total },
       });
     },
   );

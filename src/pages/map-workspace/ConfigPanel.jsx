@@ -1,10 +1,10 @@
 import {
-  lazy,
-  Suspense,
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
+  useDeferredValue,
 } from "react";
 import { useNavigate, useOutletContext, useSearchParams } from "react-router";
 import {
@@ -25,6 +25,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { api } from "../../api/client";
+import { lazyView } from "../../components/lazyView";
 import {
   Button,
   ErrorState,
@@ -38,12 +39,17 @@ import {
   PRELOAD_CODE_LIMIT_BYTES,
   createPreloadWorkspace,
   normalizePreloadWorkspace,
-  preloadWorkspaceBytes,
-} from "../../../shared/preload-workspace.js";
+} from "../../../shared/preload-files.js";
 import AnalyticsFeatures from "./AnalyticsFeatures";
+import { usePreloadInspection } from "./usePreloadInspection";
 import { PROJECT_PLATFORMS } from "../../utils/projects";
 
-const PreloadWorkspace = lazy(() => import("./PreloadWorkspace"));
+const PreloadWorkspace = lazyView(
+  () => import("./PreloadWorkspace"),
+  <div className="loading-state" role="status">
+    正在加载代码编辑器…
+  </div>,
+);
 const configSections = [
   ["basic", "基础信息", Edit3, "项目设置"],
   ["features", "开放功能", Settings2],
@@ -56,14 +62,7 @@ const configSections = [
   ["preloadCode", "预加载代码", Code2],
 ];
 
-export default function ConfigPanel({
-  map,
-  mapId,
-  isAdmin,
-  can,
-  refreshMap,
-  refreshMaps,
-}) {
+export default function ConfigPanel({ map, mapId, isAdmin, can, refreshMap }) {
   const { setDirty } = useOutletContext();
   const [params, setParams] = useSearchParams();
   const [active, setActive] = useState(
@@ -82,10 +81,10 @@ export default function ConfigPanel({
     description: map.description || "",
     platform: map.platform,
   });
-  const [editor, setEditor] = useState("");
-  const [preloadWorkspace, setPreloadWorkspace] = useState(() =>
-    createPreloadWorkspace(),
-  );
+  const [editorDraft, setEditor] = useState(null);
+  const [preloadDraft, setPreloadWorkspace] = useState(null);
+  const [configLoading, setConfigLoading] = useState(false);
+  const configRequest = useRef(null);
   const [clearOpen, setClearOpen] = useState(false);
   const [confirmName, setConfirmName] = useState("");
   const [deleteStep, setDeleteStep] = useState(0);
@@ -107,25 +106,47 @@ export default function ConfigPanel({
   const editable = can("map.edit");
   const sectionEditable = editable && (active !== "preloadCode" || isAdmin);
 
-  const load = useCallback(async () => {
+  const needsConfig = active !== "basic" && active !== "features";
+  const isPreload = active === "preloadCode";
+  const load = useCallback(() => {
+    if (configRequest.current) return configRequest.current.promise;
+    const controller = new AbortController();
+    const { signal } = controller;
     setConfigError("");
-    try {
-      setConfig(await api(`/api/maps/${mapId}/config`));
-    } catch (error) {
-      setConfigError(error.message);
-    }
+    setConfigLoading(true);
+    const promise = api(`/api/maps/${mapId}/config`, { signal })
+      .then((next) => {
+        if (signal.aborted) return null;
+        setConfig(next);
+        setEditor(null);
+        setPreloadWorkspace(null);
+        setSectionSaveError("");
+        setSectionSaveConflict(false);
+        return next;
+      })
+      .catch((error) => {
+        if (!signal.aborted) setConfigError(error.message);
+        return null;
+      })
+      .finally(() => {
+        if (!signal.aborted) {
+          configRequest.current = null;
+          setConfigLoading(false);
+        }
+      });
+    configRequest.current = { controller, promise };
+    return promise;
   }, [mapId]);
   useEffect(() => {
-    load();
-  }, [load]);
+    return () => {
+      configRequest.current?.controller.abort();
+      configRequest.current = null;
+    };
+  }, [mapId]);
   useEffect(() => {
-    if (!config || active === "basic" || active === "features") return;
-    if (active === "preloadCode") {
-      setPreloadWorkspace(configPreloadWorkspace(config));
-    } else {
-      setEditor(JSON.stringify(config[active] || [], null, 2));
-    }
-  }, [active, config]);
+    if (needsConfig && !config) load();
+    if (isPreload) PreloadWorkspace.preload();
+  }, [config, isPreload, load, needsConfig]);
 
   const mapChanged =
     mapForm.name !== map.name ||
@@ -133,32 +154,46 @@ export default function ConfigPanel({
     mapForm.platform !== map.platform;
   const savedEditor = useMemo(
     () =>
-      !config || ["basic", "features", "preloadCode"].includes(active)
+      !config || !needsConfig || isPreload
         ? ""
         : JSON.stringify(config[active] || [], null, 2),
-    [config, active],
+    [config, active, needsConfig, isPreload],
   );
+  const editor = editorDraft ?? savedEditor;
   const savedPreloadWorkspace = useMemo(
-    () => (config ? configPreloadWorkspace(config) : createPreloadWorkspace()),
-    [config],
+    () => (config && isPreload ? configPreloadWorkspace(config) : null),
+    [config, isPreload],
   );
-  const savedPreloadSource = useMemo(
-    () => JSON.stringify(savedPreloadWorkspace),
-    [savedPreloadWorkspace],
-  );
+  const preloadWorkspace = isPreload
+    ? (preloadDraft ?? savedPreloadWorkspace)
+    : null;
+  const checked = usePreloadInspection(preloadWorkspace);
+  const inspection = checked?.inspection;
   const sectionChanged =
-    active !== "basic" &&
-    active !== "features" &&
+    needsConfig &&
     Boolean(config) &&
-    (active === "preloadCode"
-      ? JSON.stringify(preloadWorkspace) !== savedPreloadSource
+    (isPreload
+      ? !samePreloadFiles(preloadWorkspace, savedPreloadWorkspace)
       : editor !== savedEditor);
-  const preloadCodeBytes = useMemo(
-    () => preloadWorkspaceBytes(preloadWorkspace),
-    [preloadWorkspace],
-  );
   const preloadCodeOverLimit =
-    active === "preloadCode" && preloadCodeBytes > PRELOAD_CODE_LIMIT_BYTES;
+    isPreload && inspection?.compiledBytes > PRELOAD_CODE_LIMIT_BYTES;
+  const canSaveSection =
+    sectionEditable &&
+    sectionChanged &&
+    !sectionSaving &&
+    !configError &&
+    !configLoading &&
+    (!isPreload || (Boolean(inspection) && !preloadCodeOverLimit));
+  function saveLabel() {
+    if (sectionSaving) return "正在保存…";
+    if (configError) return "配置读取失败";
+    if (!config || configLoading) return "等待读取配置";
+    if (isPreload && !inspection)
+      return checked?.error ? "检查失败" : "正在检查…";
+    if (preloadCodeOverLimit) return "发布体积超限";
+    if (sectionChanged) return isPreload ? "保存并发布" : "保存配置";
+    return isPreload ? "代码已保存" : "配置已保存";
+  }
 
   const dirty =
     active === "basic"
@@ -177,16 +212,17 @@ export default function ConfigPanel({
   ]
     .filter(([name]) => mapForm[name] !== (map[name] || ""))
     .map(([, label]) => label);
+  const summaryEditor = useDeferredValue(editor);
   const sectionSummary = useMemo(() => {
     if (!sectionChanged || active === "features") return "";
     if (active === "preloadCode")
-      return (
-        "预加载工作区 · 源码 " +
-        preloadCodeBytes.toLocaleString("zh-CN") +
-        " 字节"
-      );
+      return inspection
+        ? "预加载工作区 · 发布体积 " +
+            inspection.compiledBytes.toLocaleString("zh-CN") +
+            " 字节"
+        : "";
     try {
-      const next = JSON.parse(editor);
+      const next = JSON.parse(summaryEditor);
       if (!Array.isArray(next)) return "请使用 JSON 数组";
       const saved = config[active] || [];
       const changed = next.filter(
@@ -210,15 +246,11 @@ export default function ConfigPanel({
     } catch {
       return "JSON 语法有误";
     }
-  }, [active, config, editor, preloadCodeBytes, sectionChanged]);
+  }, [active, config, summaryEditor, inspection, sectionChanged]);
   const selectSection = async (nextSection) => {
     if (nextSection === active || mapSaving || sectionSaving) return;
     if (
-      (active === "basic"
-        ? mapChanged
-        : active === "features"
-          ? featuresChanged
-          : sectionChanged) &&
+      dirty &&
       !(await confirmAction({
         title: "放弃未保存修改",
         description: "当前板块还有未保存修改，确认切换吗？",
@@ -233,11 +265,9 @@ export default function ConfigPanel({
         description: map.description || "",
         platform: map.platform,
       });
-    } else if (active === "preloadCode") {
-      setPreloadWorkspace(savedPreloadWorkspace);
-    } else {
-      setEditor(savedEditor);
     }
+    setPreloadWorkspace(null);
+    setEditor(null);
     setMapSaveError("");
     setSectionSaveError("");
     setSectionSaveConflict(false);
@@ -265,6 +295,7 @@ export default function ConfigPanel({
     }
   };
   const saveSection = async () => {
+    if (!canSaveSection) return;
     setSectionSaving(true);
     setSectionSaveError("");
     setSectionSaveConflict(false);
@@ -281,6 +312,8 @@ export default function ConfigPanel({
         body,
       });
       setConfig(next);
+      setEditor((draft) => (draft === editorDraft ? null : draft));
+      setPreloadWorkspace((draft) => (draft === preloadDraft ? null : draft));
       toast(active === "preloadCode" ? "预加载代码已打包保存" : "配置已保存");
     } catch (error) {
       setSectionSaveConflict(error.code === "CONFLICT");
@@ -291,8 +324,10 @@ export default function ConfigPanel({
       setSectionSaving(false);
     }
   };
-  const exportConfig = () => {
-    const blob = new Blob([JSON.stringify(config, null, 2)], {
+  const exportConfig = async () => {
+    const current = config || (await load());
+    if (!current) return;
+    const blob = new Blob([JSON.stringify(current, null, 2)], {
         type: "application/json",
       }),
       url = URL.createObjectURL(blob),
@@ -352,7 +387,6 @@ export default function ConfigPanel({
         body: { confirmMapId: map.id, confirmName: map.name },
       });
       setDeleteStep(0);
-      await refreshMaps();
       toast("地图及服务器数据已永久删除");
       navigate("/maps");
     } catch (error) {
@@ -499,8 +533,12 @@ export default function ConfigPanel({
               </Field>
             </div>
             <div className="form-actions">
-              <Button icon={Download} onClick={exportConfig} disabled={!config}>
-                导出完整配置
+              <Button
+                icon={Download}
+                onClick={exportConfig}
+                disabled={configLoading}
+              >
+                {configLoading ? "正在读取完整配置…" : "导出完整配置"}
               </Button>
             </div>
             {archiveError && (
@@ -581,22 +619,9 @@ export default function ConfigPanel({
                   variant="primary"
                   icon={Save}
                   onClick={saveSection}
-                  disabled={
-                    !sectionChanged ||
-                    sectionSaving ||
-                    Boolean(configError) ||
-                    preloadCodeOverLimit
-                  }
+                  disabled={!canSaveSection}
                 >
-                  {sectionSaving
-                    ? "正在保存…"
-                    : sectionChanged
-                      ? active === "preloadCode"
-                        ? "保存并发布"
-                        : "保存配置"
-                      : active === "preloadCode"
-                        ? "代码已保存"
-                        : "配置已保存"}
+                  {saveLabel()}
                 </Button>
               )}
             </div>
@@ -607,6 +632,10 @@ export default function ConfigPanel({
             )}
             {configError ? (
               <ErrorState description={configError} onRetry={load} />
+            ) : !config || configLoading ? (
+              <div className="loading-state" role="status">
+                正在读取完整配置…
+              </div>
             ) : (
               <>
                 {sectionChanged && (
@@ -627,26 +656,39 @@ export default function ConfigPanel({
                     action={
                       <Button
                         onClick={sectionSaveConflict ? load : saveSection}
+                        disabled={
+                          sectionSaveConflict ? configLoading : !canSaveSection
+                        }
                       >
                         {sectionSaveConflict ? "重新读取" : "重新保存"}
                       </Button>
                     }
                   />
                 )}
-                {active === "preloadCode" ? (
-                  <Suspense
-                    fallback={
-                      <div className="loading-state">正在加载代码编辑器…</div>
+                {checked?.error && (
+                  <InlineAlert
+                    tone="danger"
+                    title={checked.error}
+                    action={
+                      <Button
+                        onClick={() =>
+                          setPreloadWorkspace({ ...preloadWorkspace })
+                        }
+                      >
+                        重新检查
+                      </Button>
                     }
-                  >
-                    <PreloadWorkspace
-                      workspace={preloadWorkspace}
-                      onChange={setPreloadWorkspace}
-                      editable={sectionEditable}
-                      compiledBytes={preloadCodeBytes}
-                      overLimit={preloadCodeOverLimit}
-                    />
-                  </Suspense>
+                  />
+                )}
+                {isPreload ? (
+                  <PreloadWorkspace
+                    workspace={preloadWorkspace}
+                    onChange={setPreloadWorkspace}
+                    editable={sectionEditable}
+                    inspection={inspection}
+                    checkFailed={Boolean(checked?.error)}
+                    overLimit={preloadCodeOverLimit}
+                  />
                 ) : (
                   <div className="config-editor-stack">
                     <div className="config-editor-label">
@@ -792,4 +834,19 @@ function configPreloadWorkspace(config) {
   return config.preloadWorkspace
     ? normalizePreloadWorkspace(config.preloadWorkspace)
     : createPreloadWorkspace(config.preloadCode || "");
+}
+
+// 文件和目录已按路径排序。输入时只比较路径和内容，避免反复序列化整份源码。
+function samePreloadFiles(left, right) {
+  return (
+    left === right ||
+    (left.files.length === right.files.length &&
+      left.folders.length === right.folders.length &&
+      left.folders.every((path, i) => path === right.folders[i]) &&
+      left.files.every(
+        (file, i) =>
+          file.path === right.files[i].path &&
+          file.content === right.files[i].content,
+      ))
+  );
 }

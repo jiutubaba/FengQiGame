@@ -185,9 +185,8 @@ export default function AppShell() {
   const location = useLocation();
   const navigate = useNavigate();
   const { user, isAdmin, logout } = useAuth();
-  const [maps, setMaps] = useState([]);
-  const [mapsLoading, setMapsLoading] = useState(true);
-  const [mapsError, setMapsError] = useState("");
+  const [list, setList] = useState({ maps: [] });
+  const { maps } = list;
   const mapsRequestRef = useRef(null);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -196,39 +195,51 @@ export default function AppShell() {
   const profileMenuRef = useRef(null);
   const profileTriggerRef = useRef(null);
 
-  const [mapsUpdatedAt, setMapsUpdatedAt] = useState(null);
   const directory = /^\/maps\/?$/.test(location.pathname);
+  // 同一项目内切换面板无需重读权限。换项目或返回项目中心时使用新一轮请求。
+  const target = useMemo(() => ({ directory, mapId }), [directory, mapId]);
+  const ready = list.target === target;
   const refreshMaps = useCallback(() => {
-    const url = directory ? "/api/maps" : "/api/maps?view=navigation";
-    if (mapsRequestRef.current?.url === url)
-      return mapsRequestRef.current.promise;
-    const request = { url };
-    mapsRequestRef.current = request;
-    setMapsLoading(true);
-    setMapsError("");
-    request.promise = api(url)
+    const request = mapsRequestRef.current;
+    if (!request) return Promise.resolve(null);
+    if (request.promise) return request.promise;
+    const { target, signal } = request;
+    const url = target.directory ? "/api/maps" : "/api/maps?view=navigation";
+    setList((prev) => ({ ...prev, loading: true, error: "" }));
+    request.promise = api(url, { signal })
       .then((items) => {
-        if (mapsRequestRef.current === request) {
-          setMaps(items);
-          setMapsUpdatedAt(directory ? new Date() : null);
-        }
+        if (signal.aborted) return null;
+        setList({
+          target,
+          maps: items,
+          updatedAt: target.directory ? new Date() : null,
+        });
         return items;
       })
       .catch((error) => {
-        if (mapsRequestRef.current === request) setMapsError(error.message);
+        if (!signal.aborted)
+          setList((prev) => ({
+            ...(prev.target === target ? prev : { maps: [] }),
+            target,
+            loading: false,
+            error: error.message,
+          }));
         return null;
       })
       .finally(() => {
-        if (mapsRequestRef.current === request) {
-          mapsRequestRef.current = null;
-          setMapsLoading(false);
-        }
+        request.promise = null;
       });
     return request.promise;
-  }, [directory]);
+  }, []);
   useEffect(() => {
+    const controller = new AbortController();
+    mapsRequestRef.current = { target, signal: controller.signal };
     refreshMaps();
-  }, [refreshMaps]);
+    return () => {
+      controller.abort();
+      mapsRequestRef.current = null;
+    };
+  }, [target, refreshMaps]);
   useEffect(() => {
     let stopped = false,
       timer,
@@ -432,7 +443,7 @@ export default function AppShell() {
       >
         <div className="sidebar-brand">
           <div className="brand-mark">
-            <img src="/assets/fengqi-mark.svg?v=attio" alt="风起游戏" />
+            <img src="/assets/fengqi-mark.svg" alt="风起游戏" />
           </div>
           <div>
             <strong>风起游戏</strong>
@@ -687,7 +698,7 @@ export default function AppShell() {
           </nav>
         )}
         <main className="page-content">
-          {mapsError && !directory && (
+          {ready && list.error && !directory && (
             <div className="directory-retry" role="alert">
               项目导航读取失败{" "}
               <button type="button" onClick={refreshMaps}>
@@ -698,11 +709,12 @@ export default function AppShell() {
           <Outlet
             context={{
               maps,
-              mapsLoading,
-              mapsError,
-              selectedMap,
+              mapsLoading: !ready || Boolean(list.loading),
+              mapsError: ready ? list.error : "",
+              selectedMap: ready ? selectedMap : null,
+              navigationReady: ready,
               refreshMaps,
-              mapsUpdatedAt,
+              mapsUpdatedAt: ready ? list.updatedAt : null,
               setDirty,
             }}
           />

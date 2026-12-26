@@ -5,9 +5,47 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
+const workspaceShared = new Set(
+  [
+    "src/utils/format.js",
+    "src/utils/projects.js",
+    "src/utils/workspace.js",
+    "src/components/ProjectMark.jsx",
+    "src/api/useListRequest.js",
+    "src/pages/map-workspace/PaginationControls.jsx",
+    "shared/analytics.js",
+  ].map((file) => path.resolve(root, file)),
+);
 
 export default defineConfig({
   envDir: false,
+  build: {
+    // 保持 unicode-range 按字形取用，避免罕用字的字体二进制进入每次首屏的 CSS。
+    assetsInlineLimit: (file) => (file.endsWith(".woff2") ? false : undefined),
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: "framework",
+              test: /node_modules[\\/](?:react|react-dom|react-router|scheduler)[\\/]/,
+            },
+            // 页面共用的图标合并请求，单页专用图标仍随页面加载。
+            {
+              name: "icons",
+              test: /node_modules[\\/]lucide-react[\\/]/,
+              minShareCount: 2,
+            },
+            {
+              name: "workspace-shared",
+              test: (id) => workspaceShared.has(path.normalize(id)),
+              minShareCount: 2,
+            },
+          ],
+        },
+      },
+    },
+  },
   plugins: [
     react(),
     {

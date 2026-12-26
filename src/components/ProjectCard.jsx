@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Link } from "react-router";
 import {
   ArrowUpRight,
@@ -63,7 +64,7 @@ function reportedAt(timestamp) {
   return "上报 " + formatDate(timestamp);
 }
 
-export function ProjectCard({ map, isAdmin }) {
+export const ProjectCard = memo(function ProjectCard({ map, isAdmin }) {
   const platform = projectPlatform(map.platform);
   const can = (name) => isAdmin || map.permissions?.includes(name);
   const metrics = can("metrics.view") && Object.hasOwn(map, "metricSource");
@@ -163,4 +164,4 @@ export function ProjectCard({ map, isAdmin }) {
       </nav>
     </article>
   );
-}
+});

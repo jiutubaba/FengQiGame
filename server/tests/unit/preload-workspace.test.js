@@ -5,6 +5,7 @@ import {
   PRELOAD_ENTRY_PATH,
   bundlePreloadWorkspace,
   createPreloadWorkspace,
+  inspectPreloadWorkspace,
   normalizePreloadWorkspace,
   preloadWorkspaceAnalysis,
   preloadWorkspaceBytes,
@@ -32,6 +33,31 @@ function luaTokenSignature(source) {
 }
 
 describe("预加载代码文件工作区", () => {
+  it("一次编辑器检查与单独诊断、发布计量一致，包含未加载、动态引用和未完成输入", () => {
+    for (const entry of [
+      'return require("helper.lua")',
+      'return require("Helper.lua")',
+      "return require(key)",
+      "return function(",
+      'return "未闭合',
+    ]) {
+      const workspace = createPreloadWorkspace(entry);
+      workspace.files.push(
+        { path: "helper.lua", content: 'return "中文内容"' },
+        { path: "unused.lua", content: "return 42" },
+      );
+      const checked = inspectPreloadWorkspace(workspace);
+      expect(checked).toEqual({
+        ...preloadWorkspaceAnalysis(workspace),
+        compiledBytes: preloadWorkspaceBytes(workspace),
+      });
+      if (!checked.diagnostics.some((issue) => issue.severity === "error"))
+        expect(checked.compiledBytes).toBe(
+          Buffer.byteLength(bundlePreloadWorkspace(workspace), "utf8"),
+        );
+    }
+  });
+
   it("旧版单段代码转换为 main.lua，并只压缩打包结果", () => {
     const code = [
       "-- 入口说明",
@@ -168,7 +194,9 @@ describe("预加载代码文件工作区", () => {
       shebangError = error;
     }
 
-    expect(shebangError?.message).toContain("预加载代码精简失败：Lua 语法错误：");
+    expect(shebangError?.message).toContain(
+      "预加载代码精简失败：Lua 语法错误：",
+    );
     expect(shebangError?.message).not.toContain("Cannot read properties");
     expect(() => bundleSource(source)).toThrow("预加载代码打包失败");
     expect(bundleSource("return true -- 后续合法发布不受污染")).toBe(
@@ -188,7 +216,7 @@ describe("预加载代码文件工作区", () => {
 
   it("按 Lua 词法删除行尾注释并保留字符串和长字符串正文", () => {
     const source = [
-      'local single = \'--[[普通字符串]]\'',
+      "local single = '--[[普通字符串]]'",
       'local double = "转义引号 \\\" -- 仍是正文" -- 删除我',
       "local long = [=[--[[长字符串正文]]",
       "--[==[仍是正文]==]]=]",
@@ -241,9 +269,7 @@ describe("预加载代码文件工作区", () => {
     );
 
     expect(preloadWorkspaceBytes(atLimit)).toBe(PRELOAD_CODE_LIMIT_BYTES);
-    expect(preloadWorkspaceBytes(overLimit)).toBe(
-      PRELOAD_CODE_LIMIT_BYTES + 1,
-    );
+    expect(preloadWorkspaceBytes(overLimit)).toBe(PRELOAD_CODE_LIMIT_BYTES + 1);
     expect(Buffer.byteLength(bundlePreloadWorkspace(atLimit), "utf8")).toBe(
       PRELOAD_CODE_LIMIT_BYTES,
     );

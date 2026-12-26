@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import {
   KeyRound,
@@ -9,6 +9,7 @@ import {
   Users,
 } from "lucide-react";
 import { api } from "../api/client";
+import { useListRequest } from "../api/useListRequest";
 import {
   Badge,
   Button,
@@ -44,35 +45,32 @@ export default function AdminUsersPage() {
     [newPassword, setNewPassword] = useState("");
   const [submitting, setSubmitting] = useState("");
   const [modalError, setModalError] = useState("");
-  const requestId = useRef(0);
   const toast = useToast();
-  const load = useCallback(async () => {
-    const currentRequest = ++requestId.current;
-    setLoading(true);
-    setLoadError("");
-    try {
-      const rows = await api(
-        `/api/admin/users?q=${encodeURIComponent(search)}&limit=100`,
-      );
-      if (currentRequest === requestId.current) setUsers(rows);
-    } catch (error) {
-      if (currentRequest === requestId.current) setLoadError(error.message);
-    } finally {
-      if (currentRequest === requestId.current) setLoading(false);
-    }
-  }, [search]);
-  useEffect(() => {
-    const timer = setTimeout(load, 200);
-    return () => {
-      clearTimeout(timer);
-      requestId.current += 1;
-    };
-  }, [load]);
+  const fetchUsers = useCallback(
+    async (signal) => {
+      setLoading(true);
+      setLoadError("");
+      try {
+        const rows = await api(
+          `/api/admin/users?q=${encodeURIComponent(search)}&limit=100`,
+          { signal },
+        );
+        if (!signal.aborted) setUsers(rows);
+      } catch (error) {
+        if (!signal.aborted) setLoadError(error.message);
+      } finally {
+        if (!signal.aborted) setLoading(false);
+      }
+    },
+    [search],
+  );
+  const load = useListRequest(fetchUsers, { search });
   useEffect(() => {
     const next = new URLSearchParams();
     if (search.trim()) next.set("q", search.trim());
-    setViewParams(next, { replace: true });
-  }, [search, setViewParams]);
+    if (next.toString() !== viewParams.toString())
+      setViewParams(next, { replace: true });
+  }, [search, setViewParams, viewParams]);
   const createUser = async () => {
     setSubmitting("create");
     setModalError("");

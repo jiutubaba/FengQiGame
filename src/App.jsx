@@ -1,17 +1,27 @@
-import { lazy, Suspense, useEffect } from "react";
-import { Navigate, Route, Routes, useLocation } from "react-router";
+import { useEffect } from "react";
+import { Navigate, Route, Routes, useLocation, useParams } from "react-router";
 import { useAuth } from "./auth/AuthContext";
+import { lazyView } from "./components/lazyView";
 
-const AppShell = lazy(() => import("./components/AppShell"));
-const AdminAuditPage = lazy(() => import("./pages/AdminAuditPage"));
-const AdminSettingsPage = lazy(() => import("./pages/AdminSettingsPage"));
-const AdminUsersPage = lazy(() => import("./pages/AdminUsersPage"));
-const AuthPage = lazy(() => import("./pages/AuthPage"));
-const FeedbackPage = lazy(() => import("./pages/FeedbackPage"));
-const LotteryPage = lazy(() => import("./pages/LotteryPage"));
-const MapCenter = lazy(() => import("./pages/MapCenter"));
-const MapWorkspace = lazy(() => import("./pages/MapWorkspace"));
-const ProfilePage = lazy(() => import("./pages/ProfilePage"));
+const AppShell = lazyView(
+  () => import("./components/AppShell"),
+  <RouteFallback />,
+);
+const AdminAuditPage = lazyView(() => import("./pages/AdminAuditPage"));
+const AdminSettingsPage = lazyView(() => import("./pages/AdminSettingsPage"));
+const AdminUsersPage = lazyView(() => import("./pages/AdminUsersPage"));
+const AuthPage = lazyView(() => import("./pages/AuthPage"), <RouteFallback />);
+const FeedbackPage = lazyView(
+  () => import("./pages/FeedbackPage"),
+  <RouteFallback />,
+);
+const LotteryPage = lazyView(
+  () => import("./pages/LotteryPage"),
+  <RouteFallback />,
+);
+const MapCenter = lazyView(() => import("./pages/MapCenter"));
+const MapWorkspace = lazyView(() => import("./pages/MapWorkspace"));
+const ProfilePage = lazyView(() => import("./pages/ProfilePage"));
 
 const routeTitles = [
   [/^\/login$/, "后台登录 · 风起游戏"],
@@ -38,27 +48,29 @@ function RouteTitle() {
 function RouteFallback() {
   return (
     <div className="boot-screen" role="status" aria-live="polite">
-      <img src="/assets/fengqi-mark.svg?v=attio" alt="" />
+      <img src="/assets/fengqi-mark.svg" alt="" />
       <span>正在打开工作区…</span>
     </div>
   );
 }
 
-function PageBoundary({ children }) {
-  return (
-    <Suspense fallback={<div className="loading-state">正在加载当前页面…</div>}>
-      {children}
-    </Suspense>
-  );
-}
-
 function Protected({ children }) {
   const location = useLocation();
+  const { mapId } = useParams();
   const { user, loading } = useAuth();
+  const { pathname } = location;
+  useEffect(() => {
+    // 根地址先确定登录状态，公开页面不进入这里。
+    if (!user && (!loading || pathname === "/")) return;
+    AppShell.preload();
+    if (mapId) MapWorkspace.preload();
+    else if (pathname === "/" || /^\/maps\/?$/.test(pathname))
+      MapCenter.preload();
+  }, [loading, user, pathname, mapId]);
   if (loading)
     return (
       <div className="boot-screen">
-        <img src="/assets/fengqi-mark.svg?v=attio" alt="" />
+        <img src="/assets/fengqi-mark.svg" alt="" />
         <span>正在验证安全会话…</span>
       </div>
     );
@@ -80,7 +92,7 @@ function AdminOnly({ children }) {
 
 export default function App() {
   return (
-    <Suspense fallback={<RouteFallback />}>
+    <>
       <RouteTitle />
       <Routes>
         <Route
@@ -101,45 +113,15 @@ export default function App() {
             </Protected>
           }
         >
-          <Route
-            path="/maps"
-            element={
-              <PageBoundary>
-                <MapCenter />
-              </PageBoundary>
-            }
-          />
-          <Route
-            path="/maps/:mapId"
-            element={
-              <PageBoundary>
-                <MapWorkspace />
-              </PageBoundary>
-            }
-          />
-          <Route
-            path="/maps/:mapId/:section"
-            element={
-              <PageBoundary>
-                <MapWorkspace />
-              </PageBoundary>
-            }
-          />
-          <Route
-            path="/profile"
-            element={
-              <PageBoundary>
-                <ProfilePage />
-              </PageBoundary>
-            }
-          />
+          <Route path="/maps" element={<MapCenter />} />
+          <Route path="/maps/:mapId" element={<MapWorkspace />} />
+          <Route path="/maps/:mapId/:section" element={<MapWorkspace />} />
+          <Route path="/profile" element={<ProfilePage />} />
           <Route
             path="/admin/users"
             element={
               <AdminOnly>
-                <PageBoundary>
-                  <AdminUsersPage />
-                </PageBoundary>
+                <AdminUsersPage />
               </AdminOnly>
             }
           />
@@ -147,9 +129,7 @@ export default function App() {
             path="/admin/audit"
             element={
               <AdminOnly>
-                <PageBoundary>
-                  <AdminAuditPage />
-                </PageBoundary>
+                <AdminAuditPage />
               </AdminOnly>
             }
           />
@@ -157,15 +137,13 @@ export default function App() {
             path="/admin/settings"
             element={
               <AdminOnly>
-                <PageBoundary>
-                  <AdminSettingsPage />
-                </PageBoundary>
+                <AdminSettingsPage />
               </AdminOnly>
             }
           />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
-    </Suspense>
+    </>
   );
 }

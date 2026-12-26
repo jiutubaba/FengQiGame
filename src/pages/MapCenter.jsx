@@ -74,20 +74,19 @@ export default function MapCenter() {
     if (search.trim()) next.set("q", search.trim());
     if (platform) next.set("platform", platform);
     if (view !== "grid") next.set("view", view);
-    setViewParams(next, { replace: true });
-  }, [platform, search, setViewParams, view]);
+    if (next.toString() !== viewParams.toString())
+      setViewParams(next, { replace: true });
+  }, [platform, search, setViewParams, view, viewParams]);
 
-  const matches = useMemo(
-    () =>
-      maps.filter(
-        (item) =>
-          item.name
-            .toLowerCase()
-            .includes(deferredSearch.trim().toLowerCase()) ||
-          String(item.id).includes(deferredSearch.trim()),
-      ),
-    [deferredSearch, maps],
-  );
+  const matches = useMemo(() => {
+    const term = deferredSearch.trim().toLowerCase();
+    if (!term) return maps;
+    return maps.filter(
+      (item) =>
+        item.name.toLowerCase().includes(term) ||
+        String(item.id).includes(term),
+    );
+  }, [deferredSearch, maps]);
   const filtered = useMemo(
     () =>
       PROJECT_PLATFORMS.flatMap((item) =>
@@ -107,7 +106,6 @@ export default function MapCenter() {
       setCreateOpen(false);
       setForm({ name: "", description: "", platform: "kk" });
       toast("项目已创建");
-      await refreshMaps();
       navigate(`/maps/${created.id}/metrics`);
     } catch (error) {
       setCreateError(error.message);
